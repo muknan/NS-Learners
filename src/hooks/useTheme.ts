@@ -3,42 +3,62 @@
 import { useEffect, useState } from 'react';
 import { THEME_KEY } from '@/lib/storage';
 
-export type Theme = 'light' | 'dark';
+export type ThemeChoice = 'system' | 'light' | 'dark';
+const CHANGE_EVENT = 'ns-learner-theme-change';
 
-export function useTheme(): { theme: Theme; setTheme: (next: Theme) => void } {
-  const [theme, setThemeState] = useState<Theme>('light');
+function readChoice(): ThemeChoice {
+  try {
+    const stored = window.localStorage.getItem(THEME_KEY);
+    return stored === 'light' || stored === 'dark' ? stored : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+/** Applies a choice to the page. The head script (ThemeScript) does the same before first paint. */
+export function applyTheme(choice: ThemeChoice): void {
+  const theme =
+    choice === 'system'
+      ? window.matchMedia?.('(prefers-color-scheme: dark)').matches
+        ? 'dark'
+        : 'light'
+      : choice;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.colorScheme = theme;
+}
+
+export function useTheme(): { choice: ThemeChoice; setChoice: (next: ThemeChoice) => void } {
+  const [choice, setChoiceState] = useState<ThemeChoice>('system');
 
   useEffect(() => {
-    function sync(event?: Event): void {
-      if (event instanceof StorageEvent && (event.key === THEME_KEY || event.key === null)) {
-        const next = event.newValue === 'dark' ? 'dark' : 'light';
-        document.documentElement.dataset.theme = next;
-        document.documentElement.style.colorScheme = next;
-      }
-      setThemeState(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
-    }
-
+    const sync = () => {
+      const next = readChoice();
+      setChoiceState(next);
+      applyTheme(next);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === THEME_KEY || event.key === null) sync();
+    };
     sync();
-    window.addEventListener('storage', sync);
-    window.addEventListener('ns-learner-theme-change', sync);
-
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(CHANGE_EVENT, sync);
     return () => {
-      window.removeEventListener('storage', sync);
-      window.removeEventListener('ns-learner-theme-change', sync);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(CHANGE_EVENT, sync);
     };
   }, []);
 
-  function setTheme(next: Theme): void {
-    setThemeState(next);
-    document.documentElement.dataset.theme = next;
-    document.documentElement.style.colorScheme = next;
+  function setChoice(next: ThemeChoice): void {
     try {
-      window.localStorage.setItem(THEME_KEY, next);
+      if (next === 'system') window.localStorage.removeItem(THEME_KEY);
+      else window.localStorage.setItem(THEME_KEY, next);
     } catch {
-      // Theme persistence is best-effort only.
+      // Keeping the choice is best-effort; it still applies to this visit.
     }
-    window.dispatchEvent(new Event('ns-learner-theme-change'));
+    setChoiceState(next);
+    applyTheme(next);
+    window.dispatchEvent(new Event(CHANGE_EVENT));
   }
 
-  return { theme, setTheme };
+  return { choice, setChoice };
 }

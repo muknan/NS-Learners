@@ -9,7 +9,7 @@ import type {
   TopicBreakdown,
   ModeId,
 } from '@/types/exam';
-import { getExamMode } from '@/lib/modes';
+import { getExamMode, sessionLabel } from '@/lib/modes';
 import { getTopicLabel } from '@/lib/questions';
 import { SITE_URL } from '@/lib/site';
 
@@ -103,7 +103,7 @@ export function buildShareSummary(
   questionsById: Map<string, Question>,
 ): string {
   const summary = scoreSession(session, questionsById, session.mode);
-  const label = getExamMode(session.mode).label;
+  const label = sessionLabel(session);
   const rules = summary.byCategory.find((item) => item.category === 'rules');
   const signs = summary.byCategory.find((item) => item.category === 'signs');
   const completedAt = new Intl.DateTimeFormat('en-CA', {
@@ -146,7 +146,13 @@ function getSectionBreakdown(
 ): SectionBreakdown[] {
   const shouldSplitSections = modeId === 'full-test' && results.length === 40;
   const sectionSize = shouldSplitSections ? 20 : results.length;
-  const sections = shouldSplitSections ? ['Road rules', 'Road signs'] : ['Practice'];
+  const sections = shouldSplitSections
+    ? ['Road rules', 'Road signs']
+    : modeId === 'rules-test'
+      ? ['Road rules']
+      : modeId === 'signs-test'
+        ? ['Road signs']
+        : ['Practice'];
 
   return sections.map((section, index) => {
     const chunk = shouldSplitSections

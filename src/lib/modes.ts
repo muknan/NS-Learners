@@ -2,121 +2,136 @@ import type { ModeId, QuestionFilter } from '@/types/exam';
 
 export interface ExamModeConfig {
   id: ModeId;
+  /** Name used in headings, history and the exam's top bar. */
   label: string;
-  categoryLabel: string;
+  /** One line under the name on the home page. */
   description: string;
-  stats: string[];
-  ctaLabel: string;
-  ctaVariant: 'primary' | 'secondary';
   filter: QuestionFilter;
+  /** Fixed question count; null for a practice round (size from settings) or a given list. */
   questionCount: number | null;
+  /** Practice rounds pick questions from the learner's history. */
+  smartRound: boolean;
   defaultInstantFeedback: boolean;
   defaultAutoAdvance: boolean;
-  timerMinutes: number | null;
+  /** Minutes per timed part; null when untimed. */
+  partMinutes: number | null;
   sectionBreak: boolean;
   passMark: { perSection: number; sections: number } | null;
+  /** Hidden modes keep old saved attempts and history readable but aren't offered any more. */
+  hidden?: boolean;
 }
 
 export const EXAM_MODES: Record<Exclude<ModeId, 'retake'>, ExamModeConfig> = {
   'full-test': {
     id: 'full-test',
-    label: 'Full Test',
-    categoryLabel: 'Real simulator',
-    description:
-      'Closest to the real exam. Two sections of 20 questions. Pass mark: 16/20 per section.',
-    stats: ['40 questions', '2 sections', '60 min total (30/section)'],
-    ctaLabel: 'Start Exam',
-    ctaVariant: 'primary',
+    label: 'Practice test',
+    description: 'Both parts, timed, marked like the real test.',
     filter: 'all',
     questionCount: 40,
+    smartRound: false,
     defaultInstantFeedback: false,
-    defaultAutoAdvance: true,
-    timerMinutes: 60,
+    defaultAutoAdvance: false,
+    partMinutes: 30,
     sectionBreak: true,
     passMark: { perSection: 16, sections: 2 },
   },
+  'rules-test': {
+    id: 'rules-test',
+    label: 'Road rules test',
+    description: 'Just the rules part: 20 questions in 30 minutes.',
+    filter: 'rules',
+    questionCount: 20,
+    smartRound: false,
+    defaultInstantFeedback: false,
+    defaultAutoAdvance: false,
+    partMinutes: 30,
+    sectionBreak: false,
+    passMark: { perSection: 16, sections: 1 },
+  },
+  'signs-test': {
+    id: 'signs-test',
+    label: 'Road signs test',
+    description: 'Just the signs part: 20 questions in 30 minutes.',
+    filter: 'signs',
+    questionCount: 20,
+    smartRound: false,
+    defaultInstantFeedback: false,
+    defaultAutoAdvance: false,
+    partMinutes: 30,
+    sectionBreak: false,
+    passMark: { perSection: 16, sections: 1 },
+  },
   'rules-drill': {
     id: 'rules-drill',
-    label: 'Rules Drill',
-    categoryLabel: 'Rules only',
-    description: 'Practice road rules exclusively. All rules questions from the bank, shuffled.',
-    stats: ['Rules questions only', 'Untimed', 'End-of-exam feedback'],
-    ctaLabel: 'Practice',
-    ctaVariant: 'secondary',
+    label: 'Road rules practice',
+    description: 'Right-of-way, speed, parking, impairment and more.',
     filter: 'rules',
     questionCount: null,
-    defaultInstantFeedback: false,
-    defaultAutoAdvance: true,
-    timerMinutes: null,
+    smartRound: true,
+    defaultInstantFeedback: true,
+    defaultAutoAdvance: false,
+    partMinutes: null,
     sectionBreak: false,
     passMark: null,
   },
   'signs-drill': {
     id: 'signs-drill',
-    label: 'Signs Drill',
-    categoryLabel: 'Signs only',
-    description: 'Practice sign recognition exclusively. Every road sign question in the bank.',
-    stats: ['Signs questions only', 'Untimed', 'End-of-exam feedback'],
-    ctaLabel: 'Practice',
-    ctaVariant: 'secondary',
+    label: 'Road signs practice',
+    description: 'Regulatory, warning and work-zone signs, and pavement markings.',
     filter: 'signs',
     questionCount: null,
-    defaultInstantFeedback: false,
-    defaultAutoAdvance: true,
-    timerMinutes: null,
+    smartRound: true,
+    defaultInstantFeedback: true,
+    defaultAutoAdvance: false,
+    partMinutes: null,
     sectionBreak: false,
     passMark: null,
   },
   assisted: {
     id: 'assisted',
-    label: 'Assisted Practice',
-    categoryLabel: 'Learn as you go',
-    description:
-      'See the correct answer after each question with an explanation. Perfect for first-timers.',
-    stats: ['All questions', 'Untimed', 'Instant feedback'],
-    ctaLabel: 'Start Learning',
-    ctaVariant: 'secondary',
+    label: 'Mixed practice',
+    description: 'Half rules, half signs.',
     filter: 'all',
     questionCount: null,
+    smartRound: true,
     defaultInstantFeedback: true,
     defaultAutoAdvance: false,
-    timerMinutes: null,
+    partMinutes: null,
     sectionBreak: false,
     passMark: null,
   },
   'all-questions': {
     id: 'all-questions',
-    label: 'All Questions Revision',
-    categoryLabel: 'Full bank',
-    description:
-      'Run through every question in the bank with end-of-exam scoring. Best for a final pre-test sweep.',
-    stats: ['All questions', 'Untimed', 'End-of-exam feedback'],
-    ctaLabel: 'Revise',
-    ctaVariant: 'secondary',
+    label: 'All questions',
+    description: 'Every question in the bank.',
     filter: 'all',
     questionCount: null,
+    smartRound: false,
     defaultInstantFeedback: false,
     defaultAutoAdvance: false,
-    timerMinutes: null,
+    partMinutes: null,
     sectionBreak: false,
     passMark: null,
+    hidden: true,
   },
 };
 
 export const RETAKE_MODE: ExamModeConfig = {
-  ...EXAM_MODES.assisted,
   id: 'retake',
-  label: 'Retake Missed',
-  categoryLabel: 'Targeted review',
-  description: 'Practice only the questions missed in your last session.',
-  stats: ['Missed questions', 'Untimed', 'Instant feedback'],
-  ctaLabel: 'Retake',
+  label: 'Focused practice',
+  description: 'Practise a chosen set of questions.',
   filter: 'all',
   questionCount: null,
+  smartRound: false,
   defaultInstantFeedback: true,
   defaultAutoAdvance: false,
+  partMinutes: null,
+  sectionBreak: false,
   passMark: null,
 };
+
+export const PRACTICE_MODES = ['rules-drill', 'signs-drill', 'assisted'] as const;
+export const TEST_MODES = ['full-test', 'rules-test', 'signs-test'] as const;
 
 export function getExamMode(modeId: string | null | undefined): ExamModeConfig {
   if (modeId === 'retake') {
@@ -127,11 +142,22 @@ export function getExamMode(modeId: string | null | undefined): ExamModeConfig {
   return EXAM_MODES[normalized];
 }
 
+/** The label for an attempt: a focused practice keeps the title it was started with. */
+export function sessionLabel(session: { mode: ModeId; title?: string | undefined }): string {
+  return session.mode === 'retake' && session.title
+    ? session.title
+    : getExamMode(session.mode).label;
+}
+
 export function normalizeModeId(modeId: string | null | undefined): Exclude<ModeId, 'retake'> {
   switch (modeId) {
     case 'full':
     case 'full-test':
       return 'full-test';
+    case 'rules-test':
+      return 'rules-test';
+    case 'signs-test':
+      return 'signs-test';
     case 'rules':
     case 'rules-drill':
       return 'rules-drill';
@@ -139,6 +165,7 @@ export function normalizeModeId(modeId: string | null | undefined): Exclude<Mode
     case 'signs-drill':
       return 'signs-drill';
     case 'assisted':
+    case 'mixed':
       return 'assisted';
     case 'all':
     case 'all-questions':

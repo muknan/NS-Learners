@@ -22,6 +22,7 @@ const withPwa = nextPwa({
     '/results/',
     '/handbooks/',
     '/flashcards/',
+    '/progress/',
     '/review/',
   ].map((url) => ({ url, revision: buildRevision })),
   ignoreURLParametersMatching: [

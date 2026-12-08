@@ -1,563 +1,455 @@
 'use client';
 
-import { ArrowLeft, ArrowRight, CheckCircle2, RotateCcw, Shuffle } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { FlashcardImage } from '@/components/flashcards/FlashcardImage';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { Modal } from '@/components/ui/Modal';
-import { useMounted } from '@/hooks/useMounted';
-import { useNavigationBlocker } from '@/hooks/useNavigationBlocker';
-import { shuffleFlashcards } from '@/lib/flashcards';
-import type { Flashcard, FlashcardCategory } from '@/lib/flashcards.schema';
+import { ArrowLeft, Check, Lightbulb, RotateCcw, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SignImage } from '@/components/exam/SignImage';
+import { Button, ButtonLink } from '@/components/ui/Button';
+import { AREA_ORDER, AREAS, getArea } from '@/lib/areas';
+import {
+  CARDS_CHANGE_EVENT,
+  grade,
+  LEARNED_BOX,
+  pickCards,
+  readCards,
+  summarizeDeck,
+  writeCards,
+  type CardStore,
+} from '@/lib/cards';
+import { plural } from '@/lib/format';
+import { readReview, REVIEW_CHANGE_EVENT } from '@/lib/review';
+import { legacyCardId, studyCardMap, studyCards, type StudyCard } from '@/lib/studyCards';
 
-const STORAGE_KEY = 'ns-learners.flashcards.v2';
-const BATCH_SIZE = 20;
+type DeckId = 'signs' | 'rules' | 'mistakes';
+type View = 'start' | 'study' | 'done' | 'sheet';
 
-type CategoryFilter = FlashcardCategory | 'all' | 'known' | 'unknown';
-
-type PersistedFlashcardsState = {
-  knownIds?: string[];
-};
-
-const categoryFilters: Array<{ label: string; value: CategoryFilter }> = [
-  { label: 'All', value: 'all' },
-  { label: 'To learn', value: 'unknown' },
-  { label: 'Rules', value: 'rules' },
-  { label: 'Signs', value: 'signs' },
-  { label: 'Safety', value: 'safety' },
-  { label: 'General', value: 'general' },
-  { label: 'Known', value: 'known' },
+const DECKS: { id: DeckId; title: string; line: string }[] = [
+  { id: 'signs', title: 'Road signs', line: 'See the sign, say what it means.' },
+  { id: 'rules', title: 'Road rules', line: 'Read the question, answer without choices.' },
+  { id: 'mistakes', title: 'Your mistakes', line: 'Questions you got wrong in practice.' },
 ];
+/** A card you miss comes back later in the same session, at most this many extra times. */
+const MAX_REPEATS = 2;
 
-export function FlashcardsClient({ deck }: { deck: Flashcard[] }) {
-  const allCards = deck;
-  const mounted = useMounted();
-  const [sessionDeck, setSessionDeck] = useState<Flashcard[]>([]);
-  const [index, setIndex] = useState(0);
-  const [activeCategory, setActiveCategory] = useState<CategoryFilter>('all');
-  const [knownIds, setKnownIds] = useState<Set<string>>(() => new Set());
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const [isHydrated, setIsHydrated] = useState(false);
+interface Run {
+  queue: string[];
+  index: number;
+  revealed: boolean;
+  firstTry: Record<string, boolean>;
+  repeats: Record<string, number>;
+}
+
+function readMissed(): Set<string> {
+  try {
+    return new Set(
+      Object.entries(readReview().items)
+        .filter(([id, item]) => item.wrongCount > 0 && studyCardMap.has(id))
+        .map(([id]) => id),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function deckIds(deck: DeckId, missed: ReadonlySet<string>): string[] {
+  if (deck === 'mistakes')
+    return studyCards.filter((card) => missed.has(card.id)).map((card) => card.id);
+  return studyCards.filter((card) => card.question.category === deck).map((card) => card.id);
+}
+
+export function FlashcardsClient() {
+  const [store, setStore] = useState<CardStore | null>(null);
+  const [missed, setMissed] = useState<Set<string>>(new Set());
+  const [deck, setDeck] = useState<DeckId>('signs');
+  const [view, setView] = useState<View>('start');
+  const [run, setRun] = useState<Run | null>(null);
   const [saveError, setSaveError] = useState('');
-  const [seenSessionIds, setSeenSessionIds] = useState<Set<string>>(new Set());
-  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
-  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
-
-  const continueBlockedNavigation = useNavigationBlocker({
-    enabled: true,
-    stateKey: 'flashcardsNavigationGuard',
-    onBlocked: () => setLeaveConfirmOpen(true),
-  });
-
-  const filteredPool = useMemo(() => {
-    if (activeCategory === 'known') {
-      return allCards.filter((card) => knownIds.has(card.id));
-    }
-    if (activeCategory === 'unknown') return allCards.filter((card) => !knownIds.has(card.id));
-    return allCards.filter((card) => activeCategory === 'all' || card.category === activeCategory);
-  }, [activeCategory, allCards, knownIds]);
-
-  const safeIndex = sessionDeck.length === 0 ? 0 : Math.min(index, sessionDeck.length - 1);
-  const currentCard = sessionDeck[safeIndex];
-  const isCurrentKnown = currentCard ? knownIds.has(currentCard.id) : false;
-  const remainingCount = sessionDeck.filter((card) => !knownIds.has(card.id)).length;
-  const isSubset = filteredPool.length > BATCH_SIZE;
-
-  function goPrevious(): void {
-    setIndex((current) => {
-      if (sessionDeck.length === 0) {
-        return 0;
-      }
-
-      const currentIndex = Math.min(current, sessionDeck.length - 1);
-      return currentIndex === 0 ? sessionDeck.length - 1 : currentIndex - 1;
-    });
-  }
-
-  function goNext(): void {
-    setIndex((current) => {
-      if (sessionDeck.length === 0) {
-        return 0;
-      }
-
-      const currentIndex = Math.min(current, sessionDeck.length - 1);
-      return (currentIndex + 1) % sessionDeck.length;
-    });
-  }
-
-  function shuffleDeck(): void {
-    if (activeCategory === 'known') return;
-
-    const pool = filteredPool;
-
-    const allSeen = pool.every((card) => seenSessionIds.has(card.id));
-    const excludeIds = allSeen ? [] : [...seenSessionIds];
-
-    if (allSeen) {
-      setSeenSessionIds(new Set());
-    }
-
-    const nextDeck = drawRandomSession(pool, BATCH_SIZE, excludeIds);
-    setSessionDeck(nextDeck);
-    setSeenSessionIds((prev) => {
-      const next = new Set(prev);
-      for (const c of nextDeck) next.add(c.id);
-      return next;
-    });
-    setIndex(0);
-    setDetailsOpen(false);
-  }
-
-  const goNextRef = useRef(goNext);
-  const goPreviousRef = useRef(goPrevious);
-  const shuffleDeckRef = useRef(shuffleDeck);
-
-  goNextRef.current = goNext;
-  goPreviousRef.current = goPrevious;
-  shuffleDeckRef.current = shuffleDeck;
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    const persisted = readPersistedFlashcardsState();
-    const validIds = new Set(allCards.map((card) => card.id));
-    const restoredKnownIds = (persisted?.knownIds ?? []).filter((id) => validIds.has(id));
-
-    setKnownIds(new Set(restoredKnownIds));
-    setIsHydrated(true);
-
-    const initialDeck = drawRandomSession(allCards, BATCH_SIZE, []);
-    setSessionDeck(initialDeck);
-    setSeenSessionIds(new Set(initialDeck.map((c) => c.id)));
-  }, [allCards]);
-
-  useEffect(() => {
-    function syncKnown(event: StorageEvent): void {
-      if (event.key !== STORAGE_KEY && event.key !== null) return;
-      const next = new Set(readPersistedFlashcardsState()?.knownIds ?? []);
-      setKnownIds(next);
-      if (activeCategory === 'known' || activeCategory === 'unknown') {
-        setSessionDeck((current) =>
-          activeCategory === 'known'
-            ? allCards.filter((card) => next.has(card.id))
-            : current.filter((card) => !next.has(card.id)),
-        );
-        setIndex(0);
-        setDetailsOpen(false);
-      }
-    }
-    window.addEventListener('storage', syncKnown);
-    return () => window.removeEventListener('storage', syncKnown);
-  }, [activeCategory, allCards]);
-
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent): void {
-      if (event.ctrlKey || event.metaKey || event.altKey) {
-        return;
-      }
-
-      if (event.defaultPrevented || document.querySelector('[role="dialog"], dialog[open]')) return;
-      const target = event.target;
-      if (
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        target instanceof HTMLSelectElement ||
-        (target instanceof HTMLElement && target.isContentEditable)
-      ) {
-        return;
-      }
-
-      if (event.key === 'ArrowLeft') {
-        event.preventDefault();
-        goPreviousRef.current();
-        return;
-      }
-
-      if (event.key === 'ArrowRight') {
-        event.preventDefault();
-        goNextRef.current();
-        return;
-      }
-
-      if (event.key === 's' || event.key === 'S') {
-        event.preventDefault();
-        shuffleDeckRef.current();
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    const sync = () => {
+      setStore(readCards(legacyCardId));
+      setMissed(readMissed());
+    };
+    sync();
+    const events = ['storage', CARDS_CHANGE_EVENT, REVIEW_CHANGE_EVENT];
+    for (const name of events) window.addEventListener(name, sync);
+    return () => {
+      for (const name of events) window.removeEventListener(name, sync);
+    };
   }, []);
 
-  function handleCategoryChange(category: CategoryFilter): void {
-    setActiveCategory(category);
-    const pool =
-      category === 'all'
-        ? allCards
-        : category === 'known'
-          ? allCards.filter((c) => knownIds.has(c.id))
-          : category === 'unknown'
-            ? allCards.filter((c) => !knownIds.has(c.id))
-            : allCards.filter((c) => c.category === category);
-
-    if (category === 'known') {
-      setSessionDeck(pool);
-      setIndex(0);
-      setDetailsOpen(false);
-      return;
+  // /flashcards?sheet=signs (or rules) opens straight on the "see them all" sheet.
+  useEffect(() => {
+    const sheet = new URLSearchParams(window.location.search).get('sheet');
+    if (sheet === 'signs' || sheet === 'rules') {
+      setDeck(sheet);
+      setView('sheet');
     }
+  }, []);
 
-    const nextDeck = drawRandomSession(pool, BATCH_SIZE, [...seenSessionIds]);
-    setSessionDeck(nextDeck);
-    setSeenSessionIds((prev) => {
-      const next = new Set(prev);
-      for (const c of nextDeck) next.add(c.id);
-      return next;
-    });
-    setIndex(0);
-    setDetailsOpen(false);
-  }
-
-  async function withKnownLock(change: () => void): Promise<void> {
-    try {
-      if (navigator.locks) await navigator.locks.request(STORAGE_KEY, change);
-      else change();
-    } catch {
-      setSaveError('Could not update your known cards. Check browser storage and try again.');
-    }
-  }
-
-  function toggleKnown(cardId: string): void {
-    void withKnownLock(() => {
-      const next = new Set(readPersistedFlashcardsState()?.knownIds ?? knownIds);
-
-      if (next.has(cardId)) {
-        next.delete(cardId);
-      } else {
-        next.add(cardId);
-      }
-
-      if (!writePersistedFlashcardsState({ knownIds: [...next] })) {
-        setSaveError('Could not save your known cards. Check browser storage and try again.');
-        return;
-      }
-      setSaveError('');
-      setKnownIds(next);
-
-      if (activeCategory === 'known' || activeCategory === 'unknown') {
-        const nextDeck =
-          activeCategory === 'known'
-            ? allCards.filter((card) => next.has(card.id))
-            : sessionDeck.filter((card) => !next.has(card.id));
-        setSessionDeck(nextDeck);
-        setIndex((current) => (nextDeck.length === 0 ? 0 : Math.min(current, nextDeck.length - 1)));
-        setDetailsOpen(false);
-      }
-    });
-  }
-
-  function resetAll(): void {
-    void withKnownLock(() => {
-      if (!writePersistedFlashcardsState({ knownIds: [] })) {
-        setSaveError('Could not reset your known cards. Check browser storage and try again.');
-        return;
-      }
-      setSaveError('');
-      setActiveCategory('all');
-      const nextDeck = drawRandomSession(allCards, BATCH_SIZE, []);
-      setSessionDeck(nextDeck);
-      setSeenSessionIds(new Set(nextDeck.map((c) => c.id)));
-      setIndex(0);
-      setDetailsOpen(false);
-      setKnownIds(new Set());
-      setResetConfirmOpen(false);
-    });
-  }
-
-  function drawRandomSession(
-    pool: Flashcard[],
-    batchSize: number,
-    excludeIds: readonly string[],
-  ): Flashcard[] {
-    if (pool.length === 0) return [];
-
-    const eligible = pool.filter((card) => !excludeIds.includes(card.id));
-    const source = eligible.length ? eligible : pool;
-
-    const shuffled = shuffleFlashcards(source, Date.now());
-    return shuffled.slice(0, Math.min(batchSize, shuffled.length));
-  }
-
-  const controls = (
-    <div className="flashcard-actions" aria-label="Flashcard controls">
-      <Button
-        aria-label="Previous flashcard"
-        disabled={sessionDeck.length < 2}
-        icon={
-          mounted ? (
-            <ArrowLeft aria-hidden="true" />
-          ) : (
-            <span className="icon-placeholder" aria-hidden="true" />
-          )
-        }
-        onClick={goPrevious}
-        tone="secondary"
-      >
-        Previous
-      </Button>
-      <Button
-        aria-label="Shuffle flashcards"
-        disabled={
-          !filteredPool.length ||
-          (filteredPool.length < 2 && sessionDeck.length > 0) ||
-          activeCategory === 'known'
-        }
-        icon={
-          mounted ? (
-            <Shuffle aria-hidden="true" />
-          ) : (
-            <span className="icon-placeholder" aria-hidden="true" />
-          )
-        }
-        onClick={shuffleDeck}
-        tone="secondary"
-      >
-        Shuffle
-      </Button>
-      <Button
-        aria-label="Next flashcard"
-        disabled={sessionDeck.length < 2}
-        icon={
-          mounted ? (
-            <ArrowRight aria-hidden="true" />
-          ) : (
-            <span className="icon-placeholder" aria-hidden="true" />
-          )
-        }
-        onClick={goNext}
-      >
-        Next
-      </Button>
-    </div>
+  const ids = useMemo(() => deckIds(deck, missed), [deck, missed]);
+  const summary = useMemo(
+    () => (store ? summarizeDeck(ids, store, Date.now()) : null),
+    [ids, store],
   );
 
-  if (!isHydrated) return <p role="status">Loading your flashcards…</p>;
+  const start = useCallback(() => {
+    const queue = pickCards(ids, readCards(legacyCardId), Date.now(), undefined, missed);
+    if (!queue.length) return;
+    setRun({ queue, index: 0, revealed: false, firstTry: {}, repeats: {} });
+    setSaveError('');
+    setView('study');
+  }, [ids, missed]);
 
-  return (
-    <section className="flashcards-layout" aria-labelledby="flashcards-title">
-      <div className="flashcards-heading">
-        <div>
-          <Badge tone="brand">Flashcards</Badge>
-          <p className="flashcards-progress" aria-live="polite">
-            {sessionDeck.length > 0
-              ? activeCategory === 'known'
-                ? `Card ${safeIndex + 1} of ${sessionDeck.length}`
-                : `Card ${safeIndex + 1} of ${sessionDeck.length} — ${remainingCount} of ${
-                    sessionDeck.length
-                  } remaining`
-              : activeCategory === 'known'
-                ? 'No known flashcards yet'
-                : '0 of 0 remaining'}
+  const reveal = useCallback(() => {
+    setRun((current) => (current ? { ...current, revealed: true } : current));
+  }, []);
+
+  const answer = useCallback(
+    (gotIt: boolean) => {
+      if (!run || !run.revealed || run.index >= run.queue.length) return;
+      const id = run.queue[run.index]!;
+      const next = readCards(legacyCardId);
+      grade(next, id, gotIt, Date.now());
+      setSaveError(
+        writeCards(next) ? '' : 'Not saved. Check that this browser allows site storage.',
+      );
+      const queue = [...run.queue];
+      const repeats = { ...run.repeats };
+      if (!gotIt && (repeats[id] ?? 0) < MAX_REPEATS) {
+        repeats[id] = (repeats[id] ?? 0) + 1;
+        queue.push(id);
+      }
+      const firstTry = id in run.firstTry ? run.firstTry : { ...run.firstTry, [id]: gotIt };
+      const index = run.index + 1;
+      setRun({ queue, index, revealed: false, firstTry, repeats });
+      if (index >= queue.length) setView('done');
+    },
+    [run],
+  );
+
+  // Space or Enter turns the card; 1 or ← is "Not yet", 2 or → is "Got it".
+  useEffect(() => {
+    if (view !== 'study' || !run) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      // A dialog on top (Settings) owns the keyboard.
+      if (document.querySelector('[role="dialog"], dialog[open]')) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (!run.revealed && (event.key === ' ' || event.key === 'Enter')) {
+        if (target?.closest('button, a')) return;
+        event.preventDefault();
+        reveal();
+      } else if (run.revealed && (event.key === '1' || event.key === 'ArrowLeft')) {
+        event.preventDefault();
+        answer(false);
+      } else if (run.revealed && (event.key === '2' || event.key === 'ArrowRight')) {
+        event.preventDefault();
+        answer(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [answer, reveal, run, view]);
+
+  // Each new card or screen moves focus to its heading, so screen readers hear it.
+  useEffect(() => {
+    headingRef.current?.focus({ preventScroll: view !== 'start' });
+    if (view !== 'start') window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [view, run?.index]);
+
+  if (!store || !summary) {
+    return (
+      <p className="page-status" role="status">
+        Loading flashcards…
+      </p>
+    );
+  }
+
+  if (view === 'sheet') {
+    return (
+      <Sheet
+        deck={deck}
+        ids={ids}
+        headingRef={headingRef}
+        onBack={() => setView('start')}
+        onStudy={start}
+      />
+    );
+  }
+
+  if (view === 'done' && run) {
+    const seen = Object.keys(run.firstTry);
+    const right = seen.filter((id) => run.firstTry[id]).length;
+    const missedNow = seen.filter((id) => !run.firstTry[id]).map((id) => studyCardMap.get(id)!);
+    return (
+      <div className="cards-page">
+        <header className="page-head">
+          <h1 ref={headingRef} tabIndex={-1}>
+            {right === seen.length ? 'All known on the first try' : 'Session done'}
+          </h1>
+          <p>
+            You knew {right} of {seen.length} on the first try.
+            {missedNow.length ? ' These come back first next time:' : ''}
+          </p>
+        </header>
+        {missedNow.length ? (
+          <ul className="sheet-list">
+            {missedNow.map((card) => (
+              <SheetItem card={card} key={card.id} />
+            ))}
+          </ul>
+        ) : null}
+        <div className="cards-done__actions">
+          <Button icon={<RotateCcw aria-hidden="true" />} onClick={start}>
+            Another {Math.min(20, ids.length)}
+          </Button>
+          <Button tone="secondary" onClick={() => setView('start')}>
+            Choose cards
+          </Button>
+          <ButtonLink
+            tone="ghost"
+            href={
+              deck === 'rules'
+                ? '/exam?mode=rules-drill'
+                : deck === 'signs'
+                  ? '/exam?mode=signs-drill'
+                  : '/progress'
+            }
+          >
+            {deck === 'mistakes' ? 'See your progress' : 'Practise with choices'}
+          </ButtonLink>
+        </div>
+      </div>
+    );
+  }
+
+  if (view === 'study' && run && run.index < run.queue.length) {
+    const card = studyCardMap.get(run.queue[run.index]!)!;
+    const total = run.queue.length;
+    const repeat = (run.repeats[card.id] ?? 0) > 0 && card.id in run.firstTry;
+    return (
+      <div className="cards-page cards-page--study">
+        <div className="cards-bar">
+          <Button
+            tone="ghost"
+            size="sm"
+            icon={<ArrowLeft aria-hidden="true" />}
+            onClick={() => setView('start')}
+          >
+            End
+          </Button>
+          <span className="cards-bar__count">
+            {run.index + 1} of {total}
+          </span>
+          <span className="cards-bar__track" aria-hidden="true">
+            <span style={{ width: `${(run.index / total) * 100}%` }} />
+          </span>
+        </div>
+
+        <article className={run.revealed ? 'flashcard is-revealed' : 'flashcard'}>
+          <p className="flashcard__meta">
+            <span>{AREAS[getArea(card.question)].label}</span>
+            {repeat ? (
+              <span className="flashcard__reason">Again</span>
+            ) : missed.has(card.id) ? (
+              <span className="flashcard__reason is-missed">Missed in practice</span>
+            ) : null}
+          </p>
+          {card.question.image ? <SignImage question={card.question} /> : null}
+          <h1 className="flashcard__prompt" ref={headingRef} tabIndex={-1}>
+            {card.question.text}
+          </h1>
+
+          {run.revealed ? (
+            <div className="flashcard__answer">
+              {card.name ? <p className="flashcard__name">{card.name}</p> : null}
+              <p className="flashcard__key">{card.answer}</p>
+              <p className="flashcard__why">{card.question.explanation}</p>
+              <p className="flashcard__tip">
+                <Lightbulb aria-hidden="true" />
+                <span>{card.tip}</span>
+              </p>
+            </div>
+          ) : (
+            <p className="flashcard__ask">Answer in your head, then turn the card.</p>
+          )}
+        </article>
+
+        {saveError ? (
+          <p className="form-error" role="alert">
+            {saveError}
+          </p>
+        ) : null}
+
+        <div className="cards-actions">
+          {run.revealed ? (
+            <>
+              <Button
+                tone="secondary"
+                size="lg"
+                icon={<X aria-hidden="true" />}
+                onClick={() => answer(false)}
+              >
+                Not yet
+              </Button>
+              <Button size="lg" icon={<Check aria-hidden="true" />} onClick={() => answer(true)}>
+                Got it
+              </Button>
+            </>
+          ) : (
+            <Button size="lg" onClick={reveal}>
+              Turn card
+            </Button>
+          )}
+          <p className="cards-keys" aria-hidden="true">
+            {run.revealed ? 'Keys: ← not yet, → got it' : 'Key: Space to turn'}
           </p>
         </div>
-        <Button
-          aria-label="Reset flashcards"
-          icon={
-            mounted ? (
-              <RotateCcw aria-hidden="true" />
-            ) : (
-              <span className="icon-placeholder" aria-hidden="true" />
-            )
-          }
-          onClick={() => {
-            setSaveError('');
-            setResetConfirmOpen(true);
-          }}
-          size="sm"
-          tone="ghost"
-        >
-          Reset All
+      </div>
+    );
+  }
+
+  const sessionSize = Math.min(20, ids.length);
+  return (
+    <div className="cards-page">
+      <header className="page-head">
+        <h1 ref={headingRef} tabIndex={-1}>
+          Flashcards
+        </h1>
+        <p>
+          Answer in your head before you look: pulling an answer from memory makes it stick better
+          than rereading. Cards you know come back less often; ones you miss come back soon.
+        </p>
+      </header>
+
+      <fieldset className="deck-choice">
+        <legend className="visually-hidden">Which cards</legend>
+        {DECKS.filter((item) => item.id !== 'mistakes' || missed.size).map((item) => {
+          const itemIds = deckIds(item.id, missed);
+          const itemSummary = summarizeDeck(itemIds, store, Date.now());
+          return (
+            <label className={deck === item.id ? 'deck is-selected' : 'deck'} key={item.id}>
+              <input
+                checked={deck === item.id}
+                name="deck"
+                onChange={() => setDeck(item.id)}
+                type="radio"
+                value={item.id}
+              />
+              <span className="deck__title">{item.title}</span>
+              <span className="deck__line">{item.line}</span>
+              <span className="deck__meta">{deckMeta(itemSummary)}</span>
+            </label>
+          );
+        })}
+      </fieldset>
+
+      <div className="cards-start__actions">
+        <Button size="lg" onClick={start} disabled={!sessionSize}>
+          Study {plural(sessionSize, 'card')}
+        </Button>
+        <Button tone="secondary" size="lg" onClick={() => setView('sheet')}>
+          {deck === 'signs'
+            ? 'See all signs at once'
+            : deck === 'rules'
+              ? 'See all rules at once'
+              : 'See them all at once'}
         </Button>
       </div>
-
-      <div className="flashcard-toolbar" aria-label="Flashcard filters">
-        {saveError ? <p role="alert">{saveError}</p> : null}
-        <div className="flashcard-filter-list" role="group" aria-label="Category filters">
-          {categoryFilters.map((filter) => (
-            <button
-              aria-pressed={activeCategory === filter.value}
-              className="flashcard-filter-chip"
-              key={filter.value}
-              onFocus={(event) =>
-                event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-              }
-              onClick={() => handleCategoryChange(filter.value)}
-              type="button"
-            >
-              {filter.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <Card
-        className={['flashcard-view', isCurrentKnown ? 'flashcard-view--known' : '']
-          .filter(Boolean)
-          .join(' ')}
-      >
-        {currentCard ? (
-          <>
-            <div className="flashcard-inner">
-              <button
-                aria-label={
-                  isCurrentKnown
-                    ? `Mark ${currentCard.title} as not known`
-                    : `Mark ${currentCard.title} as known`
-                }
-                aria-pressed={isCurrentKnown}
-                className="flashcard-known-toggle"
-                onClick={() => toggleKnown(currentCard.id)}
-                type="button"
-              >
-                {mounted ? (
-                  <CheckCircle2 aria-hidden="true" />
-                ) : (
-                  <span className="icon-placeholder" aria-hidden="true" />
-                )}
-                <span>{isCurrentKnown ? 'Known' : 'Mark as Known'}</span>
-              </button>
-
-              <div
-                className="flashcard-study-area"
-                key={currentCard.id}
-                // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The scrollable study region must be reachable for keyboard scrolling.
-                tabIndex={0}
-                role="region"
-                aria-label="Flashcard content"
-              >
-                {isSubset && activeCategory !== 'known' ? (
-                  <Badge tone="brand">Shuffled</Badge>
-                ) : null}
-                <FlashcardImage card={currentCard} />
-
-                <div className="flashcard-copy">
-                  <h1 id="flashcards-title">{currentCard.title}</h1>
-                  <p className="flashcard-key-point">
-                    {currentCard.keyPoint ?? currentCard.summary}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                className="flashcard-detail__toggle"
-                onClick={() => setDetailsOpen(true)}
-                type="button"
-              >
-                <span>Details</span>
-              </button>
-            </div>
-          </>
-        ) : (
-          <div className="flashcard-inner flashcard-inner--empty">
-            <h1 id="flashcards-title">
-              {activeCategory === 'unknown' ? 'This batch is learned' : 'No flashcards found'}
-            </h1>
-            <p>
-              {activeCategory === 'unknown'
-                ? filteredPool.length
-                  ? 'Choose Shuffle to study more cards.'
-                  : 'You have marked every card as known. Review them in Known whenever you like.'
-                : 'Try another category.'}
-            </p>
-          </div>
-        )}
-      </Card>
-
-      {controls}
-
-      {detailsOpen && currentCard ? (
-        <Modal title={`Details — ${currentCard.title}`} onClose={() => setDetailsOpen(false)}>
-          <div className="flashcard-modal-body">
-            <p>{currentCard.summary}</p>
-            {currentCard.handbookSection ? (
-              <p className="flashcard-modal-meta">
-                <strong>Handbook:</strong> {currentCard.handbookSection}
-              </p>
-            ) : null}
-          </div>
-        </Modal>
-      ) : null}
-
-      <ConfirmDialog
-        open={leaveConfirmOpen}
-        title="Leave flashcards?"
-        description="Your known cards are saved in this browser. Leave this page?"
-        confirmLabel="Leave"
-        cancelLabel="Stay"
-        onCancel={() => setLeaveConfirmOpen(false)}
-        onConfirm={continueBlockedNavigation}
-      />
-
-      <ConfirmDialog
-        open={resetConfirmOpen}
-        error={saveError}
-        title="Reset all flashcards?"
-        description="This will clear every known card and shuffle a new deck. This cannot be undone."
-        confirmLabel="Reset"
-        cancelLabel="Cancel"
-        onCancel={() => setResetConfirmOpen(false)}
-        onConfirm={resetAll}
-      />
-    </section>
+      <p className="fine-print">
+        {summary.learned ? `${summary.learned} of ${summary.total} learned. ` : ''}A card counts as
+        learned once you know it {LEARNED_BOX} times in a row, a day or more apart.
+      </p>
+    </div>
   );
 }
 
-function readPersistedFlashcardsState(): PersistedFlashcardsState | null {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-
-  try {
-    const rawValue = window.localStorage.getItem(STORAGE_KEY);
-    if (!rawValue) {
-      return null;
-    }
-
-    const parsed: unknown = JSON.parse(rawValue);
-    if (!isRecord(parsed)) {
-      return null;
-    }
-
-    const state: PersistedFlashcardsState = {};
-
-    if (isStringArray(parsed.knownIds)) {
-      state.knownIds = parsed.knownIds;
-    }
-
-    return state;
-  } catch {
-    return null;
-  }
+function deckMeta(summary: ReturnType<typeof summarizeDeck>): string {
+  const parts = [plural(summary.total, 'card')];
+  if (summary.due) parts.push(`${summary.due} due`);
+  if (summary.fresh && summary.fresh < summary.total) parts.push(`${summary.fresh} new`);
+  if (summary.learned) parts.push(`${summary.learned} learned`);
+  return parts.join(' · ');
 }
 
-function writePersistedFlashcardsState(state: PersistedFlashcardsState): boolean {
-  if (typeof window === 'undefined') {
-    return false;
-  }
+function Sheet({
+  deck,
+  ids,
+  headingRef,
+  onBack,
+  onStudy,
+}: {
+  deck: DeckId;
+  ids: string[];
+  headingRef: React.RefObject<HTMLHeadingElement | null>;
+  onBack: () => void;
+  onStudy: () => void;
+}) {
+  const cards = ids.map((id) => studyCardMap.get(id)!);
+  const groups = AREA_ORDER.map((area) => ({
+    area,
+    cards: cards.filter((card) => getArea(card.question) === area),
+  })).filter((group) => group.cards.length);
+  const title =
+    deck === 'signs' ? 'All road signs' : deck === 'rules' ? 'All road rules' : 'Your mistakes';
 
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    return true;
-  } catch {
-    return false;
-  }
+  return (
+    <div className="cards-page cards-page--sheet">
+      <div className="cards-bar">
+        <Button tone="ghost" size="sm" icon={<ArrowLeft aria-hidden="true" />} onClick={onBack}>
+          Flashcards
+        </Button>
+      </div>
+      <header className="page-head">
+        <h1 ref={headingRef} tabIndex={-1}>
+          {title}
+        </h1>
+        <p>
+          {deck === 'signs'
+            ? 'Every sign in the practice bank, grouped by type. Shape and colour tell you the type before you can read the sign.'
+            : 'Each question with its answer, grouped by subject. Read it through, then test yourself.'}
+        </p>
+        <Button size="sm" onClick={onStudy}>
+          Test yourself on these
+        </Button>
+      </header>
+      {groups.map((group) => (
+        <section className="sheet-group" key={group.area} aria-labelledby={`sheet-${group.area}`}>
+          <h2 id={`sheet-${group.area}`}>
+            {AREAS[group.area].label}{' '}
+            <span className="sheet-group__count">{group.cards.length}</span>
+          </h2>
+          <p className="sheet-group__tip">
+            <Lightbulb aria-hidden="true" />
+            <span>{AREAS[group.area].tips[0]}</span>
+          </p>
+          <ul className={deck === 'rules' ? 'sheet-list' : 'sheet-list sheet-list--grid'}>
+            {group.cards.map((card) => (
+              <SheetItem card={card} key={card.id} />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+function SheetItem({ card }: { card: StudyCard }) {
+  return (
+    <li className={card.question.image ? 'sheet-item sheet-item--sign' : 'sheet-item'}>
+      {card.question.image ? <SignImage compact question={card.question} /> : null}
+      <div className="sheet-item__text">
+        {card.question.image ? (
+          card.name ? (
+            <p className="sheet-item__name">{card.name}</p>
+          ) : null
+        ) : (
+          <p className="sheet-item__question">{card.question.text}</p>
+        )}
+        <p className="sheet-item__answer">{card.answer}</p>
+      </div>
+    </li>
+  );
 }

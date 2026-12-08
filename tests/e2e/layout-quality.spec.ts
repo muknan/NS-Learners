@@ -1,25 +1,34 @@
 import { test, expect, type Page } from '@playwright/test';
-import cards from '../../src/data/flashcards.json' with { type: 'json' };
+import bank from '../../src/data/questions.json' with { type: 'json' };
 
-async function fitsWidth(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-    await page.evaluate(() => innerWidth),
-  );
+async function fitsWidth(page: Page, label: string) {
+  const [scroll, inner] = await page.evaluate(() => [
+    document.documentElement.scrollWidth,
+    innerWidth,
+  ]);
+  expect(scroll, label).toBeLessThanOrEqual(inner);
 }
 
+const longest = [...bank].sort(
+  (a, b) => b.explanation.length + b.text.length - (a.explanation.length + a.text.length),
+)[0]!;
+
 for (const theme of ['light', 'dark'] as const) {
-  test(`${theme}: long flashcards and mode descriptions remain readable at narrow and zoom-sized viewports`, async ({
+  test(`${theme}: the longest flashcard and the home lists fit narrow and zoomed screens`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme: theme });
-    const longest = [...cards].sort(
-      (a, b) => (b.keyPoint ?? b.summary).length - (a.keyPoint ?? a.summary).length,
-    )[0]!;
     await page.goto('/');
-    await page.evaluate(
-      (id) => localStorage.setItem('ns-learners.flashcards.v2', JSON.stringify({ knownIds: [id] })),
-      longest.id,
-    );
+    // Make the longest question the only card in "Your mistakes".
+    await page.evaluate((id) => {
+      localStorage.setItem(
+        'nsLearner.review',
+        JSON.stringify({
+          countedAttempts: [],
+          items: { [id]: { wrongCount: 1, saved: false, updatedAt: 1 } },
+        }),
+      );
+    }, longest.id);
     for (const [width, height] of [
       [320, 568],
       [375, 667],
@@ -29,122 +38,94 @@ for (const theme of ['light', 'dark'] as const) {
       [640, 360],
       [320, 256],
     ]) {
+      const label = `${theme} ${width}x${height}`;
       await page.setViewportSize({ width: width!, height: height! });
       await page.goto('/');
-      for (const pill of await page.locator('.mode-card__meta').all()) {
-        expect(await pill.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-      }
+      await fitsWidth(page, `${label} home`);
       await page.goto('/flashcards/');
-      await page.getByRole('button', { name: 'Known', exact: true }).click();
-      await expect(page.getByRole('heading', { name: longest.title, exact: true })).toBeVisible();
-      const details = page.getByRole('button', { name: 'Details', exact: true });
-      await details.scrollIntoViewIfNeeded();
-      await details.click({ trial: true });
-      await fitsWidth(page);
-      await details.click();
-      const dialog = page.getByRole('dialog');
-      expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-      await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
-      await expect(details).toBeFocused();
+      await page.getByLabel(/Your mistakes/).check();
+      await page.getByRole('button', { name: 'Study 1 card' }).click();
+      await expect(page.getByRole('heading', { level: 1 }), label).toHaveText(longest.text);
+      await page.getByRole('button', { name: 'Turn card' }).click();
+      await expect(page.locator('.flashcard__why')).toHaveText(longest.explanation);
+      await fitsWidth(page, `${label} card back`);
+      const gotIt = page.getByRole('button', { name: 'Got it' });
+      await gotIt.scrollIntoViewIfNeeded();
+      await gotIt.click({ trial: true });
     }
   });
 }
 
-test('last question counter and offline exam controls fit a narrow viewport', async ({
+test('the last question counter and offline controls fit a narrow screen', async ({
   page,
   context,
 }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto('/exam/?mode=all-questions');
+  await page.goto('/exam/?mode=rules-drill');
   await expect(page.getByTestId('exam-shell')).toBeVisible();
   await page.evaluate(() => {
     const session = JSON.parse(localStorage.getItem('nsLearner.currentSession')!);
     session.currentIndex = session.questionIds.length - 1;
-    localStorage.setItem('ns-exam-session-all-questions', JSON.stringify(session));
+    localStorage.setItem('ns-exam-session-rules-drill', JSON.stringify(session));
   });
   await page.reload();
-  await expect(page.getByTestId('exam-top-bar')).toContainText('Q 140/140');
-  expect(
-    await page
-      .locator('.exam-top-bar__title')
-      .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
-  ).toBe(true);
+  await expect(page.getByTestId('exam-top-bar')).toContainText('10 of 10');
+  for (const part of ['.exam-top-bar__mode', '.exam-top-bar__count']) {
+    expect(
+      await page.locator(part).evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      part,
+    ).toBe(true);
+  }
   await context.setOffline(true);
   await expect(page.locator('.offline-banner')).toBeVisible();
-  const submit = page.getByRole('button', { name: 'Submit', exact: true });
-  await submit.click({ trial: true });
-  const box = await submit.boundingBox();
+  const finish = page
+    .getByTestId('exam-action-bar')
+    .getByRole('button', { name: 'Finish', exact: true });
+  await finish.click({ trial: true });
+  const box = await finish.boundingBox();
   expect(box!.y + box!.height).toBeLessThanOrEqual(568);
   await context.setOffline(false);
 });
 
-test('Review keyboard focus follows learned and restored questions', async ({ page }) => {
-  await page.goto('/exam/?mode=rules-drill');
-  await page.getByRole('button', { name: 'Save to Review', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Saved to Review' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await page.goto('/review/');
-  await page.getByRole('button', { name: 'Mark learned' }).focus();
+test('keyboard focus follows "I know this now" and Undo on Progress', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate((id) => {
+    localStorage.setItem(
+      'nsLearner.review',
+      JSON.stringify({
+        countedAttempts: [],
+        items: { [id]: { wrongCount: 2, saved: false, updatedAt: 1 } },
+      }),
+    );
+  }, bank[0]!.id);
+  await page.goto('/progress/');
+  const row = page.locator('section[aria-labelledby="fix-title"] > .question-rows > li');
+  await row.locator('summary').click();
+  await page.getByRole('button', { name: 'I know this now' }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Review', exact: true })).toBeFocused();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Questions to fix' })).toBeFocused();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(page.locator('.review-question h2')).toBeFocused();
+  await expect(row).toHaveCount(1);
+  await expect(row.locator('summary')).toBeFocused();
 });
 
-test('flashcard marks queue safely across tabs and reset errors stay in the dialog', async ({
-  page,
-  context,
-}) => {
-  await page.goto('/flashcards/');
-  await page.getByRole('button', { name: 'Rules', exact: true }).click();
-  const other = await context.newPage();
-  await other.goto('/flashcards/');
-  await other.getByRole('button', { name: 'Signs', exact: true }).click();
-  await page.evaluate(() => {
-    const state = window as typeof window & {
-      releaseKnownLock?: () => void;
-      knownLockReady?: boolean;
-    };
-    void navigator.locks.request(
-      'ns-learners.flashcards.v2',
-      () =>
-        new Promise<void>((resolve) => {
-          state.releaseKnownLock = resolve;
-          state.knownLockReady = true;
-        }),
+test('a question both missed and saved stays saved after "I know this now"', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate((id) => {
+    localStorage.setItem(
+      'nsLearner.review',
+      JSON.stringify({
+        countedAttempts: [],
+        items: { [id]: { wrongCount: 1, saved: true, updatedAt: 1 } },
+      }),
     );
-  });
-  await page.waitForFunction(
-    () => (window as typeof window & { knownLockReady?: boolean }).knownLockReady,
-  );
-  await page.getByRole('button', { name: /^Mark .+ as known$/ }).click();
-  await other.getByRole('button', { name: /^Mark .+ as known$/ }).click();
-  await page.evaluate(() =>
-    (window as typeof window & { releaseKnownLock?: () => void }).releaseKnownLock?.(),
-  );
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => JSON.parse(localStorage.getItem('ns-learners.flashcards.v2')!).knownIds.length,
-      ),
-    )
-    .toBe(2);
-  await page.evaluate(() => {
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key, value) {
-      if (key === 'ns-learners.flashcards.v2') throw new Error('Blocked');
-      original.call(this, key, value);
-    };
-  });
-  await page.getByRole('button', { name: 'Reset flashcards', exact: true }).click();
-  await page.getByRole('button', { name: 'Reset', exact: true }).click();
-  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Could not reset');
-  expect(
-    await page.evaluate(
-      () => JSON.parse(localStorage.getItem('ns-learners.flashcards.v2')!).knownIds.length,
-    ),
-  ).toBe(2);
-  await other.close();
+  }, bank[0]!.id);
+  await page.goto('/progress/');
+  const fix = page.locator('section[aria-labelledby="fix-title"] > .question-rows > li');
+  const saved = page.locator('section[aria-labelledby="saved-title"] .question-rows > li');
+  await fix.locator('summary').click();
+  await page.getByRole('button', { name: 'I know this now' }).click();
+  await expect(fix).toHaveCount(0);
+  await expect(saved).toHaveCount(1);
 });

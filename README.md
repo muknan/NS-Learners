@@ -1,6 +1,6 @@
 # NS Learner Test Practice
 
-NS Learner Test Practice is a free public Nova Scotia Class 7 learner-test app built around static, validated question data, client-side exam state, offline support, and mode-specific practice flows for the real 40-question simulator, rules drills, signs drills, assisted learning, and full-bank revision.
+NS Learner Test Practice is a free Nova Scotia Class 7 learner-test study app: short practice rounds that pick the questions each learner needs most, timed practice tests that copy the real two-part test, flashcards with spaced repetition, a progress page that turns answers into a per-part estimate and a list of what to fix, and a study guide to the official handbook. Everything runs in the browser from static data; progress stays in localStorage.
 
 ## Tech Stack
 
@@ -48,23 +48,19 @@ To add questions:
 
 ## Modes
 
-Mode definitions live in `src/lib/modes.ts`. Update that file to change labels, copy, question filters, question counts, timer behavior, pass marks, instant-feedback defaults, or auto-advance defaults.
+Mode definitions live in `src/lib/modes.ts`; smart round selection lives in `src/lib/selection.ts` and per-question stats in `src/lib/progress.ts`.
 
-The main routes are:
+- `/` home: resume rows, readiness, practice rounds, practice tests, study links, recent attempts
+- `/exam?mode=rules-drill`, `signs-drill`, `assisted` (Mixed): practice rounds of 10 or 20 with the answer, why and a memory tip after each question. Each round picks questions missed before, then never-seen ones, then ones due for a refresh (at least a fifth of the round when any are due), then the least recently seen.
+- `/exam?mode=full-test`: 20 road rules then 20 road signs, 30 minutes each, 16 right needed on each part, answers at the end.
+- `/exam?mode=rules-test`, `signs-test`: one timed part, for retaking the part you failed.
+- `/exam?mode=retake`: a focused set (your mistakes, a subject, saved questions). `all-questions` is kept only so old saved attempts still open.
+- `/results`: score per part, what to work on by subject with a tip and a practice button, each mistake with the right answer, why and a tip.
+- `/progress`: estimate per part (after 20 answers in that part), subjects weakest first, questions to fix, saved questions, recent attempts. `/review` redirects here.
+- `/flashcards`: the question bank asked without choices. Decks for road signs, road rules and your mistakes; Leitner boxes at 0, 1, 3, 7 and 21 days; a card missed in a session comes back in the same session. `?sheet=signs|rules` opens the see-them-all sheet.
+- `/handbooks`: the real test's facts, each handbook chapter with notes, how many practice questions come from it, your accuracy, key points and a link to the official PDF.
 
-- `/` for mode selection and score history
-- `/exam?mode=full-test`
-- `/exam?mode=rules-drill`
-- `/exam?mode=signs-drill`
-- `/exam?mode=assisted` for untimed full-bank practice with instant feedback after each answer.
-- `/exam?mode=all-questions` for untimed full-bank revision with scoring shown at the end.
-- `/exam?mode=retake`
-- `/results`
-- `/handbooks`
-- `/flashcards` for sign revision with remembered known cards
-- `/review` for questions answered incorrectly or intentionally saved
-
-Full Test contains twenty road-rule questions followed by twenty road-sign questions. Each section has thirty minutes and requires at least sixteen correct answers. Entering the second section locks the first; its timer begins immediately, including on the section-break screen. If the first section expires, the second starts; if the second expires, results are submitted. Practice modes are untimed and report a score without an official pass/fail verdict.
+Full Test contains twenty road-rule questions followed by twenty road-sign questions. Each section has thirty minutes and requires at least sixteen correct answers. Entering the second section locks the first; its timer begins immediately, including on the section-break screen. If the first section expires, the second starts; if the second expires, results are submitted.
 
 ## Persistence and recovery
 
@@ -74,9 +70,9 @@ Version 2 sessions preserve shuffled question and option order, answers, flags, 
 
 Saving results and history must succeed before the active attempt is removed. If saving fails, keep the tab open, free browser storage and retry submission. Progress-save failures are shown in the exam. History is shared across tabs; `/results?historyId=...` selects that exact saved attempt.
 
-Review collects incorrect answers from completed attempts; unanswered questions and discarded attempts do not count. One mistake is labelled Refresh, two or three Practice more, and four or more Focus here. Intentional saves have a separate violet badge and can coexist with a mistake count. Mark learned removes a question from Review, with an Undo action; an already-counted attempt cannot add it again. New mistakes can bring it back.
+Questions to fix collects incorrect answers from completed attempts; unanswered questions and discarded attempts do not count. A question leaves the list once it is answered right twice in a row, or when the learner marks it known (with Undo). Saved questions are kept separately and can be removed with Undo.
 
-Review and flashcard progress stay in this browser. A Review write failure does not block an otherwise-saved result: the results page offers Retry Review update, importing available score history without counting attempts twice. Unreadable Review data is preserved rather than overwritten. Clear score history only clears recent scores; Clear all app data also removes Review, flashcard progress, sessions and preferences.
+Review, progress and flashcard data stay in this browser. A Review write failure does not block an otherwise-saved result: the results page offers Try again. Unreadable data is preserved rather than overwritten. Settings can reset practice progress (keeps saved questions and scores), clear past scores, or clear all data.
 
 The timer combines the stored deadline with monotonic elapsed time and visibility updates. In-page backward clock changes cannot add time. A client-only offline app cannot authenticate elapsed time across device clock changes and reloads.
 
@@ -86,7 +82,7 @@ q-044 specifies paired solid/broken yellow centre lines. Its stable ID and answe
 
 Run `pnpm build` before `pnpm test:e2e`: Playwright serves the actual static export on localhost:4174, including the production service worker. To preview the export manually, run `pnpm start`. CI builds, installs Chromium and runs this same browser suite, retaining failure artifacts.
 
-After one successful online installation, the worker precaches the application routes and bundled assets. External handbook PDFs require an initial online fetch. Newly installed worker versions wait until older controlled tabs close; open exam pages are not forcibly reloaded. Offline availability still depends on browser storage permission and eviction. Development mode does not install the worker.
+After one successful online installation, the worker precaches the application routes and bundled assets. External handbook PDFs require an initial online fetch. When a new version has downloaded, pages other than the exam show "A new version of this site is ready" with a Reload button; nothing reloads by itself. `scripts/flatten-segments.mjs` runs after `next build` and copies each page's prefetch file to the flat name the browser asks for (Next 16 writes it one folder deeper), so links between pages stay client-side. Offline availability still depends on browser storage permission and eviction. Development mode does not install the worker.
 
 ## Architecture
 
@@ -96,17 +92,21 @@ Pure scoring, question loading, session creation, and storage normalization live
 
 ## Keyboard Shortcuts
 
-| Key                 | Action                              |
-| ------------------- | ----------------------------------- |
-| `1`-`4`             | Select an answer                    |
-| `ArrowRight` or `N` | Next question                       |
-| `ArrowLeft` or `P`  | Previous question                   |
-| `Enter` or `Space`  | Continue or submit                  |
-| `F`                 | Flag or unflag the current question |
-| `?`                 | Open the keyboard shortcuts modal   |
-| `Escape`            | Close panels and dialogs            |
+The list lives in `src/components/ui/ShortcutList.tsx` and is shown in Settings and in the practice screen (`?`).
 
-Shortcuts pause while a dialog is open or a text input has focus. Focused answer choices use Enter/Space to select and arrow keys to move between options; these do not navigate questions. Enter/Space on other controls preserve the control’s native action. New questions receive keyboard focus. Auto-advance is cancelled when opening exam overlays/settings; its default delay is three seconds.
+| Key               | Action                               |
+| ----------------- | ------------------------------------ |
+| `1`-`4`           | Choose an answer                     |
+| `Enter` or `→`    | Next question, or finish on the last |
+| `←`               | Previous question                    |
+| `F`               | Flag or unflag the question          |
+| `?`               | Show the shortcuts                   |
+| `Esc`             | Close a panel                        |
+| `Space` / `Enter` | Flashcards: turn the card            |
+| `←` or `1`        | Flashcards: not yet                  |
+| `→` or `2`        | Flashcards: got it                   |
+
+Shortcuts pause while a dialog is open or a text input has focus. New questions receive keyboard focus. Auto-advance is off by default; its delay is set in Settings.
 
 ## Deployment
 

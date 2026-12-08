@@ -52,65 +52,43 @@ const testQuestions: Question[] = [
   },
 ];
 
+function completedWith(answers: Record<string, 'a' | 'b' | 'c' | 'd'>) {
+  const session = createExamSession({
+    questions: testQuestions,
+    mode: 'assisted',
+    questionIds: testQuestions.map((q) => q.id),
+  });
+  return completeSession({ ...session, answers });
+}
+
 describe('ResultsClient', () => {
   beforeEach(() => {
-    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn() } });
+    window.localStorage.clear();
+    vi.stubGlobal('navigator', { ...window.navigator, clipboard: { writeText: vi.fn() } });
   });
 
-  it('shows empty state when no completed session exists', () => {
+  it('explains why there is nothing to show when no result is saved', () => {
     mockReadCompletedSession.mockReturnValue(null);
     render(<ResultsClient questions={testQuestions} />);
-    expect(screen.getByRole('heading', { name: /no completed exam found/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /start a new exam/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /no result to show/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /your progress/i })).toBeInTheDocument();
   });
 
-  it('renders score and breakdown when a completed session exists', () => {
-    const session = createExamSession({
-      questions: testQuestions,
-      mode: 'assisted',
-      questionIds: testQuestions.map((q) => q.id),
-    });
-    const completed = completeSession({
-      ...session,
-      answers: { 'q-001': 'a', 'q-002': 'c' },
-    });
-    mockReadCompletedSession.mockReturnValue(completed);
-
+  it('shows the score with no mistakes section when every answer is right', () => {
+    mockReadCompletedSession.mockReturnValue(completedWith({ 'q-001': 'a', 'q-002': 'c' }));
     render(<ResultsClient questions={testQuestions} />);
-    expect(screen.getByText(/correct overall/i)).toBeInTheDocument();
-    expect(screen.getByText(/breakdown/i)).toBeInTheDocument();
-    expect(screen.getByText(/question review/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('All 2 right');
+    expect(screen.queryByRole('button', { name: /practise your/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /your mistakes/i })).not.toBeInTheDocument();
   });
 
-  it('disables "Retake missed only" when all answers are correct', () => {
-    const session = createExamSession({
-      questions: testQuestions,
-      mode: 'assisted',
-      questionIds: testQuestions.map((q) => q.id),
-    });
-    const completed = completeSession({
-      ...session,
-      answers: { 'q-001': 'a', 'q-002': 'c' },
-    });
-    mockReadCompletedSession.mockReturnValue(completed);
-
+  it('lists each mistake with the right answer and offers to practise them', () => {
+    mockReadCompletedSession.mockReturnValue(completedWith({ 'q-001': 'b', 'q-002': 'a' }));
     render(<ResultsClient questions={testQuestions} />);
-    expect(screen.getByRole('button', { name: /retake missed only/i })).toBeDisabled();
-  });
-
-  it('enables "Retake missed only" when there are wrong answers', () => {
-    const session = createExamSession({
-      questions: testQuestions,
-      mode: 'assisted',
-      questionIds: testQuestions.map((q) => q.id),
-    });
-    const completed = completeSession({
-      ...session,
-      answers: { 'q-001': 'b', 'q-002': 'a' },
-    });
-    mockReadCompletedSession.mockReturnValue(completed);
-
-    render(<ResultsClient questions={testQuestions} />);
-    expect(screen.getByRole('button', { name: /retake missed only/i })).toBeEnabled();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/0 of 2/);
+    expect(screen.getByRole('button', { name: 'Practise your 2 mistakes' })).toBeEnabled();
+    expect(screen.getByRole('heading', { name: 'Your mistakes (2)' })).toBeInTheDocument();
+    expect(screen.getByText('50 km/h')).toBeInTheDocument();
+    expect(screen.getByText('Octagon')).toBeInTheDocument();
   });
 });

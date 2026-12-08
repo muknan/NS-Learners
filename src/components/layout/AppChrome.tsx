@@ -9,47 +9,40 @@ export function AppChrome({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [online, setOnline] = useState(true);
   const examActive = pathname?.startsWith('/exam') ?? false;
-  const flashcardsActive = pathname?.startsWith('/flashcards') ?? false;
 
   useEffect(() => {
-    function syncOnline(): void {
-      setOnline(navigator.onLine);
-    }
-
-    syncOnline();
-    window.addEventListener('online', syncOnline);
-    window.addEventListener('offline', syncOnline);
-
+    const sync = () => setOnline(navigator.onLine);
+    sync();
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
     return () => {
-      window.removeEventListener('online', syncOnline);
-      window.removeEventListener('offline', syncOnline);
+      window.removeEventListener('online', sync);
+      window.removeEventListener('offline', sync);
     };
   }, []);
 
-  if (flashcardsActive || examActive) {
+  const offline = online ? null : (
+    <div role="status" className="offline-banner">
+      You&apos;re offline. Practice still works; handbook PDFs you haven&apos;t opened before
+      won&apos;t.
+    </div>
+  );
+
+  if (examActive) {
     return (
-      <div className={examActive ? 'exam-root' : 'flashcards-root'}>
-        {!online ? (
-          <div role="alert" className="offline-banner">
-            You&apos;re offline - using cached content
-          </div>
-        ) : null}
-        {examActive ? null : <Header />}
+      <div className="exam-root">
+        {offline}
         {children}
       </div>
     );
   }
 
   return (
-    <>
-      {!online ? (
-        <div role="alert" className="offline-banner">
-          You&apos;re offline - using cached content
-        </div>
-      ) : null}
-      {examActive ? null : <Header />}
+    <div className="app-root">
+      {offline}
+      <Header />
       {children}
-      {examActive ? null : <Footer />}
-    </>
+      <Footer />
+    </div>
   );
 }

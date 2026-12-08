@@ -14,7 +14,9 @@ export function useReview() {
         setItems(readReview().items);
         setError('');
       } catch {
-        setError('Review is unavailable. Check browser storage and reload to try again.');
+        setError(
+          "Your saved and missed questions can't be read. Check browser storage and reload to try again.",
+        );
       }
       setLoaded(true);
     };
@@ -24,7 +26,9 @@ export function useReview() {
       .then(sync)
       .catch(() => {
         sync();
-        setError('Could not save Review. Check browser storage and reload to try again.');
+        setError(
+          'Could not update your saved and missed questions. Check browser storage and reload to try again.',
+        );
       });
     return () => {
       window.removeEventListener('storage', sync);

@@ -1,85 +1,80 @@
 'use client';
 
+import { CheckCircle2, Lightbulb, XCircle } from 'lucide-react';
+import { memo, useEffect, useRef } from 'react';
 import { AnswerOption } from '@/components/exam/AnswerOption';
 import { SignImage } from '@/components/exam/SignImage';
-import { Badge } from '@/components/ui/Badge';
-import { SaveReviewButton } from '@/components/review/SaveReviewButton';
-import type { AnswerOption as AnswerOptionValue, ExamSession, Question } from '@/types/exam';
+import { AREAS, getArea, tipFor } from '@/lib/areas';
+import { reasonLabel } from '@/lib/selection';
 import { getOrderedOptions } from '@/lib/session';
-import { getTopicLabel } from '@/lib/questions';
-import { memo, useEffect, useRef } from 'react';
+import type { QuestionStat } from '@/lib/progress';
+import type { AnswerOption as AnswerOptionValue, ExamSession, Question } from '@/types/exam';
 
 interface ExamCardProps {
   locked?: boolean;
-  onSaveReview?: () => void;
   session: ExamSession;
   question: Question;
-  questionIndex: number;
-  totalQuestions: number;
   instantFeedback: boolean;
+  /** What the learner had done with this question before this attempt started. */
+  priorStat?: QuestionStat | undefined;
   onAnswer: (optionId: AnswerOptionValue['id']) => void;
 }
 
 export const ExamCard = memo(function ExamCard({
   locked = false,
-  onSaveReview,
   session,
   question,
-  questionIndex,
-  totalQuestions,
   instantFeedback,
+  priorStat,
   onAnswer,
 }: ExamCardProps) {
   const selectedId = session.answers[question.id] ?? null;
   const showFeedback = instantFeedback && selectedId !== null && session.phase === 'review';
   const orderedOptions = getOrderedOptions(question, session);
-  const answerListRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const feedbackRef = useRef<HTMLDivElement>(null);
   const hasImage = Boolean(question.image);
-  const cardClassName = ['exam-card', hasImage ? 'exam-card--with-image' : '']
-    .filter(Boolean)
-    .join(' ');
+  const reason = reasonLabel(session.pickReasons?.[question.id], priorStat);
+  const isCorrect = selectedId === question.correctId;
+  const correctText = question.options.find((option) => option.id === question.correctId)?.text;
 
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
-    if (answerListRef.current) {
-      answerListRef.current.scrollTop = 0;
-    }
+    // A new question always starts at the top of the scroll area.
+    headingRef.current?.closest('.exam-main')?.scrollTo({ top: 0 });
   }, [question.id]);
 
+  useEffect(() => {
+    if (showFeedback) {
+      feedbackRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [showFeedback]);
+
   return (
-    <article className={cardClassName}>
+    <article className={hasImage ? 'exam-card exam-card--with-image' : 'exam-card'}>
       {hasImage ? (
-        <div className="exam-card__image-pane">
+        <div className="exam-card__image">
           <SignImage question={question} />
         </div>
       ) : null}
 
-      <div className="exam-card__content-pane">
-        <div className="exam-card__question-tools">
-          <div className="exam-card__meta">
-            <span>{getTopicLabel(question.topic)}</span>
-            <Badge className="exam-card__difficulty" tone={getDifficultyTone(question.difficulty)}>
-              {question.difficulty}
-            </Badge>
-            <span aria-hidden="true">·</span>
-            <span>
-              Q {questionIndex + 1} / {totalQuestions}
+      <div className="exam-card__body">
+        <p className="exam-card__meta">
+          <span>{AREAS[getArea(question)].label}</span>
+          {reason ? (
+            <span
+              className={`exam-card__reason exam-card__reason--${session.pickReasons?.[question.id]}`}
+            >
+              {reason}
             </span>
-          </div>
-          <SaveReviewButton questionId={question.id} onSave={onSaveReview} />
-        </div>
+          ) : null}
+        </p>
 
         <h2 ref={headingRef} className="exam-question" data-testid="exam-question" tabIndex={-1}>
           {question.text}
         </h2>
 
-        <div
-          className="answer-list"
-          ref={answerListRef}
-          role="radiogroup"
-          aria-label="Answer choices"
-        >
+        <div className="answer-list" role="radiogroup" aria-label="Answer choices">
           {orderedOptions.map((option, index) => (
             <AnswerOption
               tabIndex={selectedId === option.id || (selectedId === null && index === 0) ? 0 : -1}
@@ -95,18 +90,31 @@ export const ExamCard = memo(function ExamCard({
             />
           ))}
         </div>
+
+        {showFeedback ? (
+          <div
+            className={isCorrect ? 'answer-feedback is-correct' : 'answer-feedback is-wrong'}
+            data-testid="answer-feedback"
+            ref={feedbackRef}
+            role="status"
+          >
+            <p className="answer-feedback__verdict">
+              {isCorrect ? <CheckCircle2 aria-hidden="true" /> : <XCircle aria-hidden="true" />}
+              {isCorrect ? 'Correct' : `Not quite. The answer is: ${correctText}`}
+            </p>
+            <p className="answer-feedback__why">{question.explanation}</p>
+            {isCorrect ? null : (
+              <p className="answer-feedback__tip">
+                <Lightbulb aria-hidden="true" />
+                <span>{tipFor(question)}</span>
+              </p>
+            )}
+            {question.handbookSection ? (
+              <p className="answer-feedback__source">Handbook: {question.handbookSection}</p>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </article>
   );
 });
-
-function getDifficultyTone(difficulty: Question['difficulty']): 'neutral' | 'warning' | 'error' {
-  switch (difficulty) {
-    case 'hard':
-      return 'error';
-    case 'medium':
-      return 'warning';
-    case 'easy':
-      return 'neutral';
-  }
-}

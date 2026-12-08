@@ -1,118 +1,72 @@
+/*
+ * Palette: cool neutral greys with one harbour-blue accent. Colour carries meaning only:
+ * blue = action or selected, green = right, red = wrong, amber = attention.
+ */
 :root {
-  --color-brand-primary: #a84315;
-  --color-brand-secondary: #92390f;
-  --color-brand-tertiary: #f8ece2;
-  --color-brand-dark: #92390f;
-  --color-surface-base: #faf8f5;
-  --color-surface-card: #ffffff;
-  --color-surface-muted: #eee9e3;
-  --color-surface-nav: #ffffff;
-  --color-surface-overlay: rgba(0, 0, 0, 0.4);
-  --color-text-primary: #292622;
-  --color-text-secondary: #625b53;
-  --color-text-muted: #685e54;
-  --color-text-inverse: #ffffff;
-  --color-border-default: rgba(20, 36, 58, 0.08);
-  --color-border-strong: rgba(20, 36, 58, 0.18);
-  --color-control-border: #aaa198;
-  --color-border-focus: #a84315;
-  --color-success: #1f7a4a;
-  --color-success-bg: #e8f5ee;
-  --color-success-border: rgba(31, 122, 74, 0.2);
-  --color-error: #b91c1c;
-  --color-error-bg: #fef2f2;
-  --color-error-border: rgba(185, 28, 28, 0.2);
-  --color-warning: #92400e;
-  --color-warning-bg: #fffbeb;
-  --color-warning-border: rgba(146, 64, 14, 0.2);
-  --color-info: #1d4ed8;
-  --color-info-bg: #eff6ff;
-  --font-sans: 'Inter Variable', Inter, system-ui, -apple-system, sans-serif;
-  --font-size-xs: 11px;
-  --font-size-sm: 13px;
-  --font-size-md: 15px;
-  --font-size-lg: 17px;
-  --font-size-xl: 20px;
-  --font-size-2xl: 24px;
-  --font-size-3xl: 30px;
-  --font-size-4xl: 38px;
-  --text-12: var(--font-size-xs);
-  --text-14: var(--font-size-sm);
-  --text-16: var(--font-size-md);
-  --text-18: var(--font-size-lg);
-  --text-22: var(--font-size-xl);
-  --text-28: var(--font-size-2xl);
-  --text-36: var(--font-size-3xl);
-  --text-48: var(--font-size-4xl);
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --space-10: 40px;
-  --space-12: 48px;
-  --space-16: 64px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-  --radius-pill: 999px;
-  --radius-card: var(--radius-lg);
-  --radius-control: var(--radius-md);
-  --radius-badge: var(--radius-pill);
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
-  --shadow-card-hover: 0 4px 16px rgba(168, 67, 21, 0.12);
-  --transition-fast: 0.12s ease;
-  --transition-normal: 0.2s ease;
-  --transition-slow: 0.35s ease;
-  --content-width: 800px;
-  --content-padding: clamp(1rem, 5vw, 2rem);
-  --page-padding: var(--content-padding);
-  --header-height: 56px;
-  --exam-footer-height: 64px;
-  --exam-top-bar-h: clamp(44px, 6vh, 52px);
-  --exam-action-bar-h: clamp(56px, 8vh, 72px);
-  --exam-image-max-h: clamp(116px, 30vh, 320px);
-  --exam-question-fs: clamp(17px, 2.2vw, 26px);
-  --exam-answer-fs: clamp(14px, 1.45vw, 18px);
-  --exam-answer-min-h: clamp(42px, 6.2vh, 58px);
-  --exam-gap: clamp(6px, 1.35vh, 14px);
-  --exam-pad-x: clamp(10px, 2.5vw, 32px);
-  --exam-pad-y: clamp(6px, 1.55vh, 14px);
   color-scheme: light;
+  --font: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #eef0f3;
+  --text: #15191e;
+  --text-2: #4a5361;
+  --muted: #5f6875;
+  --border: #e2e5ea;
+  --border-strong: #c9ced6;
+
+  --accent: #1f5fa8;
+  --accent-hover: #1a5190;
+  --accent-soft: #e8f0fa;
+  --on-accent: #ffffff;
+
+  --success: #1e7a46;
+  --success-soft: #e6f4ec;
+  --error: #c0362c;
+  --error-soft: #fbeceb;
+  --warning: #9a5806;
+  --warning-soft: #fdf3e2;
+
+  --overlay: rgb(21 25 30 / 0.45);
+  --shadow-pop: 0 12px 32px rgb(21 25 30 / 0.14), 0 2px 6px rgb(21 25 30 / 0.08);
+  --toast-bg: #1d232b;
+  --toast-text: #f2f4f7;
+  --toast-action: #9cc4f2;
+
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --page: 880px;
+  --header-h: 60px;
+  --tab-h: 64px;
 }
 
-[data-theme='dark'] {
-  --color-control-border: #4c4d50;
-  --color-brand-dark: #f0aa75;
-  --color-brand-tertiary: #332a24;
-  --color-brand-primary: #f0aa75;
-  --color-brand-secondary: #f7bc91;
-  --color-text-inverse: #202124;
-  --color-surface-base: #17181b;
-  --color-surface-card: #202124;
-  --color-surface-muted: #2a2b2f;
-  --color-surface-nav: #1c1d20;
-  --color-surface-overlay: rgba(0, 0, 0, 0.6);
-  --color-text-primary: #f6f1eb;
-  --color-text-secondary: #c5bcb2;
-  --color-text-muted: #c5bcb2;
-  --color-border-default: rgba(175, 192, 214, 0.08);
-  --color-border-strong: rgba(175, 192, 214, 0.18);
-  --color-success: #34d27a;
-  --color-success-bg: rgba(52, 210, 122, 0.12);
-  --color-success-border: rgba(52, 210, 122, 0.25);
-  --color-error: #f87171;
-  --color-error-bg: rgba(248, 113, 113, 0.12);
-  --color-error-border: rgba(248, 113, 113, 0.25);
-  --color-warning: #fbb24a;
-  --color-warning-bg: rgba(251, 178, 74, 0.12);
-  --color-warning-border: rgba(251, 178, 74, 0.25);
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
-  --shadow-card-hover: 0 4px 16px rgba(168, 67, 21, 0.2);
+:root[data-theme='dark'] {
   color-scheme: dark;
+  --bg: #0f1216;
+  --surface: #171b21;
+  --surface-2: #1f242c;
+  --text: #e9edf2;
+  --text-2: #b1bac6;
+  --muted: #8d97a5;
+  --border: #2a313b;
+  --border-strong: #3a4350;
+
+  --accent: #6ea8ec;
+  --accent-hover: #8bbaf0;
+  --accent-soft: rgb(110 168 236 / 0.14);
+  --on-accent: #0b1320;
+
+  --success: #4cc38a;
+  --success-soft: rgb(76 195 138 / 0.13);
+  --error: #f07167;
+  --error-soft: rgb(240 113 103 / 0.13);
+  --warning: #e9a23b;
+  --warning-soft: rgb(233 162 59 / 0.13);
+
+  --overlay: rgb(0 0 0 / 0.6);
+  --shadow-pop: 0 12px 32px rgb(0 0 0 / 0.5), 0 0 0 1px var(--border);
+  --toast-bg: #e9edf2;
+  --toast-text: #15191e;
+  --toast-action: #1f5fa8;
 }

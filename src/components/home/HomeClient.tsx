@@ -1,433 +1,459 @@
 'use client';
 
-import { ChevronRight, Play, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { BarChart3, BookOpen, ChevronRight, Layers } from 'lucide-react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { ModeCard } from '@/components/home/ModeCard';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { ToastViewport, type ToastMessage } from '@/components/ui/Toast';
-import { EXAM_MODES, getExamMode } from '@/lib/modes';
-import { nextToastId } from '@/lib/toast';
+import { formatAgo, plural } from '@/lib/format';
+import { getExamMode, sessionLabel } from '@/lib/modes';
+import {
+  answersIn,
+  ESTIMATE_MIN_ANSWERS,
+  estimatePartScore,
+  isCategory,
+  PROGRESS_CHANGE_EVENT,
+  readProgress,
+  summarize,
+  type ProgressStore,
+} from '@/lib/progress';
+import { readReview, REVIEW_CHANGE_EVENT } from '@/lib/review';
 import {
   clearSessionForMode,
-  clearHistory as clearStoredHistory,
-  SESSION_CHANGE_EVENT,
   readAllActiveSessions,
   readHistory,
-  readSessionForMode,
+  readRoundSize,
+  ROUND_SIZES,
+  saveRoundSize,
+  SESSION_CHANGE_EVENT,
+  type RoundSize,
 } from '@/lib/storage';
-import type { ExamMode, ExamSession, HistoryEntry } from '@/types/exam';
+import { nextToastId } from '@/lib/toast';
+import type { ExamSession, HistoryEntry, QuestionCategory } from '@/types/exam';
 
-interface HomeClientProps {
-  flashcardTotal: number;
-  stats: {
-    total: number;
-    topics: number;
-    sections: string[];
+interface HomeState {
+  progress: ProgressStore;
+  sessions: ExamSession[];
+  history: HistoryEntry[];
+  toFix: number;
+  roundSize: RoundSize;
+}
+
+const ROUNDS: {
+  mode: 'rules-drill' | 'signs-drill' | 'assisted';
+  title: string;
+  line: string;
+  category: QuestionCategory | null;
+}[] = [
+  {
+    mode: 'rules-drill',
+    title: 'Road rules',
+    line: 'Right of way, speed, passing, parking, licence rules and more.',
+    category: 'rules',
+  },
+  {
+    mode: 'signs-drill',
+    title: 'Road signs',
+    line: 'Shapes, colours and meanings of regulatory, warning and work zone signs.',
+    category: 'signs',
+  },
+  {
+    mode: 'assisted',
+    title: 'Mixed',
+    line: 'Half rules, half signs, like the real test.',
+    category: null,
+  },
+];
+
+function readState(): HomeState {
+  let toFix = 0;
+  try {
+    toFix = Object.values(readReview().items).filter((item) => item.wrongCount > 0).length;
+  } catch {
+    toFix = 0;
+  }
+  return {
+    progress: readProgress(),
+    sessions: readAllActiveSessions().filter((session) => session.phase !== 'complete'),
+    history: readHistory(),
+    toFix,
+    roundSize: readRoundSize(),
   };
 }
 
-const modes = Object.values(EXAM_MODES);
-
-export function HomeClient({ flashcardTotal, stats }: HomeClientProps) {
-  const router = useRouter();
-  const [storageError, setStorageError] = useState('');
-  const [sessions, setSessions] = useState<ExamSession[]>([]);
-  const [fullTestSession, setFullTestSession] = useState<ExamSession | null>(null);
-  const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [historyLoaded, setHistoryLoaded] = useState(false);
-  const [clearHistoryOpen, setClearHistoryOpen] = useState(false);
-  const [resetConfirmMode, setResetConfirmMode] = useState<string | null>(null);
-  const [fullTestResetOpen, setFullTestResetOpen] = useState(false);
-  const [resetAllConfirmOpen, setResetAllConfirmOpen] = useState(false);
+export function HomeClient({ flashcardTotal }: { flashcardTotal: number }) {
+  const [state, setState] = useState<HomeState | null>(null);
+  const [discard, setDiscard] = useState<ExamSession | null>(null);
+  const [error, setError] = useState('');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const searchParams = useSearchParams();
 
   useEffect(() => {
-    function sync() {
-      setSessions(readAllActiveSessions());
-      setFullTestSession(readSessionForMode('full-test'));
-      setHistory(readHistory());
-      setHistoryLoaded(true);
-    }
+    const sync = () => setState(readState());
     sync();
-    window.addEventListener('storage', sync);
-    window.addEventListener(SESSION_CHANGE_EVENT, sync);
+    const events = ['storage', SESSION_CHANGE_EVENT, PROGRESS_CHANGE_EVENT, REVIEW_CHANGE_EVENT];
+    for (const name of events) window.addEventListener(name, sync);
     return () => {
-      window.removeEventListener('storage', sync);
-      window.removeEventListener(SESSION_CHANGE_EVENT, sync);
+      for (const name of events) window.removeEventListener(name, sync);
     };
   }, []);
 
   useEffect(() => {
-    if (searchParams.get('savedProgress') === '1') {
-      setToasts((current) => [
-        ...current,
-        {
-          id: nextToastId(),
-          message: 'Progress saved. Resume your practice below.',
-          type: 'success',
-        },
-      ]);
-      // Strip the query param so reload/refresh doesn't re-show the toast.
-      const url = new URL(window.location.href);
-      url.searchParams.delete('savedProgress');
-      window.history.replaceState(window.history.state, '', url.toString());
-    }
+    if (searchParams.get('savedProgress') !== '1') return;
+    setToasts((current) => [
+      ...current,
+      {
+        id: nextToastId(),
+        message: 'Saved. Pick up where you left off at the top of this page.',
+        type: 'success',
+      },
+    ]);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('savedProgress');
+    window.history.replaceState(window.history.state, '', url.toString());
   }, [searchParams]);
 
-  const dismissToast = useCallback((id: string): void => {
+  const dismissToast = useCallback((id: string) => {
     setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
 
-  function startExam(mode: ExamMode = 'full-test'): void {
-    router.push(`/exam?mode=${mode}`);
-  }
-
-  function clearProgress(mode: string): boolean {
-    try {
-      clearSessionForMode(mode);
-      setStorageError('');
-      return true;
-    } catch {
-      setStorageError('Could not clear progress. Check browser storage and try again.');
-      return false;
-    }
-  }
-
-  function startFreshFullTest(): void {
-    if (!clearProgress('full-test')) return;
-    setFullTestResetOpen(false);
-    setFullTestSession(null);
-    setSessions((prev) => prev.filter((s) => s.mode !== 'full-test'));
-    router.push('/exam?mode=full-test');
-  }
-
-  function startFreshForMode(modeId: string): void {
-    if (!clearProgress(modeId)) return;
-    setResetConfirmMode(null);
-    setSessions((prev) => prev.filter((s) => s.mode !== modeId));
-  }
-
-  function clearHistory(): void {
-    if (!clearStoredHistory()) {
-      setStorageError('Could not clear history. Check browser storage and try again.');
+  function chooseRoundSize(size: RoundSize): void {
+    if (!saveRoundSize(size)) {
+      setError('Could not save that. Check that this browser allows site storage.');
       return;
     }
-    setStorageError('');
-    setHistory([]);
-    setClearHistoryOpen(false);
+    setError('');
+    setState((current) => (current ? { ...current, roundSize: size } : current));
   }
 
-  function resetAllSessions(): void {
-    for (const sess of activeResumeSessions) {
-      if (!clearProgress(sess.mode)) return;
+  function confirmDiscard(): void {
+    if (!discard) return;
+    try {
+      clearSessionForMode(discard.mode);
+      setDiscard(null);
+      setError('');
+      setState(readState());
+    } catch {
+      setError('Could not discard it. Check that this browser allows site storage.');
     }
-    setSessions(readAllActiveSessions());
-    setResetAllConfirmOpen(false);
   }
 
-  const activeResumeSessions = sessions.filter(
-    (sess) => sess.mode !== 'full-test' && sess.phase !== 'complete',
-  );
+  // Before storage is read, keep the layout's shape so nothing jumps when it arrives.
+  const answered = state
+    ? Object.values(state.progress.questions).reduce((sum, stat) => sum + stat.seen, 0)
+    : 0;
+  const returning = answered > 0;
 
   return (
-    <div className="home-layout">
-      <section className="hero-section" aria-labelledby="home-title">
-        <div className="hero-section__copy">
-          <Badge tone="brand">Nova Scotia Class 7</Badge>
-          <h1 id="home-title">Practice the Nova Scotia Class 7 learner test.</h1>
-          <p>Free · No account · Works offline</p>
-          <div className="hero-section__actions">
-            <Button
-              icon={<Play aria-hidden="true" />}
-              size="lg"
-              onClick={() => startExam('full-test')}
-            >
-              {fullTestSession ? 'Resume Practice Exam' : 'Start Practice Exam'}
-            </Button>
-            {fullTestSession ? (
-              <Button tone="secondary" size="lg" onClick={() => setFullTestResetOpen(true)}>
-                Start Fresh
-              </Button>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="hero-sign-wall" aria-hidden="true">
-          {[
-            { key: 'stop', src: '/signs/stop.svg' },
-            { key: 'yield', src: '/signs/yield.svg' },
-            { key: 'railway', src: '/signs/railway-crossing-ahead-warning.png' },
-            { key: 'speed50', src: '/signs/speed50.svg' },
-          ].map((sign) => (
-            // eslint-disable-next-line @next/next/no-img-element -- Native img avoids SVG rendering issues in static export.
-            <img alt="" height={112} key={sign.key} loading="lazy" src={sign.src} width={112} />
-          ))}
-        </div>
-      </section>
-
-      <section className="section-block" aria-labelledby="modes-title">
-        <div className="section-heading">
-          <Badge tone="neutral">{stats.total} questions</Badge>
-          <h2 id="modes-title">Choose a practice mode</h2>
-        </div>
-        <div className="mode-grid">
-          {modes.map((mode) => (
-            <ModeCard key={mode.id} onStart={() => startExam(mode.id)}>
-              <span className="mode-card__top">
-                <span className="mode-card__category">{mode.categoryLabel}</span>
-                <strong>{mode.label}</strong>
-                <span className="mode-card__description">{mode.description}</span>
-              </span>
-              <span className="mode-card__bottom">
-                <span className="mode-card__meta">{mode.stats.join(' · ')}</span>
-                <button
-                  className={
-                    mode.ctaVariant === 'primary' ? 'mode-card__cta is-primary' : 'mode-card__cta'
-                  }
-                  aria-label={`${mode.ctaLabel}: ${mode.label}. ${mode.description}`}
-                  onClick={() => startExam(mode.id)}
-                  type="button"
-                >
-                  {mode.ctaLabel}
-                </button>
-              </span>
-            </ModeCard>
-          ))}
-          <ModeCard onStart={() => router.push('/flashcards')}>
-            <span className="mode-card__top">
-              <Badge tone="success">Flashcards</Badge>
-              <strong>Chapter Flashcards</strong>
-              <span className="mode-card__description">
-                Quick-summary cards from every chapter — perfect for revision on the go.
-              </span>
-            </span>
-            <span className="mode-card__bottom">
-              <span className="mode-card__meta">{flashcardTotal} cards · Keyboard friendly</span>
-              <button
-                className="mode-card__cta"
-                aria-label="Open Flashcards: Chapter Flashcards. Quick-summary cards from every chapter."
-                onClick={() => router.push('/flashcards')}
-                type="button"
-              >
-                Open Flashcards
-              </button>
-            </span>
-          </ModeCard>
-        </div>
-      </section>
-
-      {activeResumeSessions.length > 0 && (
-        <section className="section-block" aria-labelledby="resume-title">
-          <div className="section-heading resume-heading">
-            <div>
-              <Badge tone="warning">In progress</Badge>
-              <h2 id="resume-title">Resume your practice</h2>
-            </div>
-            <Button
-              tone="ghost"
-              size="sm"
-              icon={<Trash2 aria-hidden="true" />}
-              onClick={() => setResetAllConfirmOpen(true)}
-            >
-              Reset All
-            </Button>
-          </div>
-          <div className="resume-cards">
-            {activeResumeSessions.map((sess) => (
-              <Card
-                className="resume-card"
-                key={sess.id}
-                aria-label={`Resume ${getExamMode(sess.mode).label}`}
-              >
-                <div>
-                  <Badge tone="warning">In progress</Badge>
-                  <h2>Resume your {getExamMode(sess.mode).label}</h2>
-                  <p>
-                    {Object.keys(sess.answers).length} of {sess.questionIds.length} answered ·
-                    Continue at question {sess.currentIndex + 1}.
+    <div className="home">
+      {state?.sessions.length ? (
+        <section className="resume" aria-label="Unfinished">
+          {state.sessions.map((session) => {
+            const done = Object.keys(session.answers).length;
+            return (
+              <div className="resume__row" key={session.id}>
+                <div className="resume__text">
+                  <p className="resume__title">{sessionLabel(session)} not finished</p>
+                  <p className="resume__meta">
+                    {done} of {session.questionIds.length} answered
+                    {timeLeft(session.expiresAt)}
                   </p>
                 </div>
-                <div className="resume-card__actions">
-                  <Button
-                    tone="secondary"
-                    icon={<RotateCcw aria-hidden="true" />}
-                    onClick={() => router.push(`/exam?mode=${sess.mode}`)}
-                  >
+                <div className="resume__actions">
+                  <Button tone="ghost" size="sm" onClick={() => setDiscard(session)}>
+                    Discard
+                  </Button>
+                  <ButtonLink href={`/exam?mode=${session.mode}`} size="sm">
                     Resume
-                  </Button>
-                  <Button tone="ghost" onClick={() => setResetConfirmMode(sess.mode)}>
-                    Reset Progress
-                  </Button>
+                  </ButtonLink>
                 </div>
-              </Card>
-            ))}
-          </div>
+              </div>
+            );
+          })}
         </section>
-      )}
+      ) : null}
 
-      <section className="section-block" aria-labelledby="recent-title">
-        <div className="section-heading">
-          <Badge tone="success">Recent scores</Badge>
-          <h2 id="recent-title">Last completed runs</h2>
+      <section className="hero" aria-labelledby="home-title">
+        <h1 id="home-title">
+          {returning ? 'Keep practising.' : "Get ready for Nova Scotia's learner's test."}
+        </h1>
+        <p className="hero__lead">
+          {returning
+            ? 'Each round picks the questions you need most: ones you missed, ones you haven’t seen, and a few to refresh.'
+            : 'Free practice from the official Driver’s Handbook, with the reason and a memory tip for every answer.'}
+        </p>
+        <div className="hero__actions">
+          <ButtonLink href="/exam?mode=assisted" size="lg">
+            {returning ? 'Start a round' : `Try ${state?.roundSize ?? 10} questions`}
+          </ButtonLink>
+          <ButtonLink href="/exam?mode=full-test" size="lg" tone="secondary">
+            Take a practice test
+          </ButtonLink>
         </div>
-        {!historyLoaded ? (
-          <div
-            className="history-list"
-            role="status"
-            aria-busy="true"
-            aria-label="Loading recent scores"
-          >
-            {[0, 1, 2].map((item) => (
-              <div className="history-skeleton" aria-hidden="true" key={item} />
-            ))}
-          </div>
-        ) : history.length ? (
-          <>
-            <div className="history-list">
-              {history.slice(0, 5).map((entry) => {
-                const hasSession = Boolean(entry.session);
-                return (
-                  <button
-                    className="history-item"
-                    disabled={!hasSession}
-                    key={entry.id}
-                    onClick={() => {
-                      if (hasSession) {
-                        router.push(`/results?historyId=${entry.id}`);
-                      } else {
-                        setToasts((current) => [
-                          ...current,
-                          {
-                            id: nextToastId(),
-                            message:
-                              'Full detail not available for this result — recorded before detailed history was enabled.',
-                            type: 'info' as const,
-                          },
-                        ]);
-                      }
-                    }}
-                    type="button"
-                    aria-label={`${getExamMode(entry.mode).label} session${hasSession ? '' : ' — details unavailable'}`}
-                  >
-                    <div className="history-item__body">
-                      <div className="history-item__row">
-                        <ShieldCheck aria-hidden="true" />
-                        <strong>{getExamMode(entry.mode).label}</strong>
-                        <span
-                          aria-label={`Score: ${entry.correct} out of ${entry.total}, ${entry.percentage}%`}
-                        >
-                          {entry.correct}/{entry.total} ({entry.percentage}%)
-                        </span>
-                        <Badge
-                          tone={
-                            entry.passed === null ? 'brand' : entry.passed ? 'success' : 'error'
-                          }
-                          aria-label={`Result: ${entry.passed === null ? 'Score' : entry.passed ? 'Pass' : 'Fail'}`}
-                        >
-                          {entry.passed === null ? 'Score' : entry.passed ? 'Pass' : 'Fail'}
-                        </Badge>
-                      </div>
-                      <small className="history-item__meta">
-                        {new Date(entry.completedAt).toLocaleString('en-CA', {
-                          dateStyle: 'medium',
-                          timeStyle: 'short',
-                        })}
-                      </small>
-                    </div>
-                    {hasSession ? (
-                      <ChevronRight className="history-item__chevron" aria-hidden="true" />
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-            <Button
-              tone="ghost"
-              size="sm"
-              icon={<Trash2 aria-hidden="true" />}
-              onClick={() => setClearHistoryOpen(true)}
-            >
-              Clear history
-            </Button>
-          </>
+        {state && returning ? (
+          <Readiness progress={state.progress} />
         ) : (
-          <p className="empty-state">Complete a practice exam to see your scores here</p>
+          <ul className="hero__facts" aria-label="The real test">
+            <li>
+              <strong>2 parts:</strong> road rules and road signs
+            </li>
+            <li>
+              <strong>20 questions</strong> in each part
+            </li>
+            <li>
+              <strong>16 right</strong> in each part to pass
+            </li>
+            <li>
+              <strong>30 minutes</strong> for each part
+            </li>
+          </ul>
         )}
       </section>
 
-      <section className="section-block" aria-labelledby="how-title">
-        <div className="section-heading">
-          <Badge tone="neutral">How it works</Badge>
-          <h2 id="how-title">Practice in three steps</h2>
+      <section className="home-section" aria-labelledby="rounds-title">
+        <div className="home-section__head">
+          <div>
+            <h2 id="rounds-title">Practice rounds</h2>
+            <p className="section-lead">
+              Short rounds with the answer and why after each question.
+            </p>
+          </div>
+          <div className="round-size">
+            <span id="round-size-home">Questions</span>
+            <div className="segmented" role="group" aria-labelledby="round-size-home">
+              {ROUND_SIZES.map((size) => (
+                <button
+                  aria-pressed={(state?.roundSize ?? 10) === size}
+                  key={size}
+                  onClick={() => chooseRoundSize(size)}
+                  type="button"
+                >
+                  {size}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
-        <div className="steps-grid">
-          <article>
-            <span>01</span>
-            <h3>Choose your mode</h3>
-            <p>Take a timed Full Test, focus on rules or signs, or learn with instant feedback.</p>
-          </article>
-          <article>
-            <span>02</span>
-            <h3>Answer and flag</h3>
-            <p>Flag questions for this attempt, or save them to Review to revisit later.</p>
-          </article>
-          <article>
-            <span>03</span>
-            <h3>Review weak spots</h3>
-            <p>See your results, retake missed questions, and revisit your mistakes in Review.</p>
-          </article>
-        </div>
+        {error ? (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <ul className="round-list">
+          {ROUNDS.map((round) => {
+            const summary = state
+              ? summarize(state.progress, round.category ? isCategory(round.category) : () => true)
+              : null;
+            return (
+              <li key={round.mode}>
+                <Link className="round" href={`/exam?mode=${round.mode}`} prefetch={false}>
+                  <span className="round__title">{round.title}</span>
+                  <span className="round__line">{round.line}</span>
+                  <span className="round__meta">
+                    {summary && summary.seen
+                      ? `Seen ${summary.seen} of ${summary.total}${summary.toFix ? ` · ${summary.toFix} to fix` : ''}`
+                      : summary
+                        ? `${summary.total} questions`
+                        : ' '}
+                  </span>
+                  <ChevronRight className="round__chevron" aria-hidden="true" />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
       </section>
+
+      <section className="home-section" aria-labelledby="tests-title">
+        <h2 id="tests-title">Practice tests</h2>
+        <p className="section-lead">Timed like the real thing. Answers show at the end.</p>
+        <ul className="round-list">
+          <li>
+            <Link className="round" href="/exam?mode=full-test" prefetch={false}>
+              <span className="round__title">Full practice test</span>
+              <span className="round__line">
+                Both parts, 20 questions each, 30 minutes per part.
+              </span>
+              <span className="round__meta">{lastScore(state?.history, 'full-test')}</span>
+              <ChevronRight className="round__chevron" aria-hidden="true" />
+            </Link>
+          </li>
+          <li>
+            <Link className="round" href="/exam?mode=rules-test" prefetch={false}>
+              <span className="round__title">Road rules part</span>
+              <span className="round__line">20 questions, 30 minutes.</span>
+              <span className="round__meta">{lastScore(state?.history, 'rules-test')}</span>
+              <ChevronRight className="round__chevron" aria-hidden="true" />
+            </Link>
+          </li>
+          <li>
+            <Link className="round" href="/exam?mode=signs-test" prefetch={false}>
+              <span className="round__title">Road signs part</span>
+              <span className="round__line">20 questions, 30 minutes.</span>
+              <span className="round__meta">{lastScore(state?.history, 'signs-test')}</span>
+              <ChevronRight className="round__chevron" aria-hidden="true" />
+            </Link>
+          </li>
+        </ul>
+      </section>
+
+      <section className="home-section" aria-labelledby="study-title">
+        <h2 id="study-title">Study</h2>
+        <ul className="study-links">
+          <li>
+            <Link href="/progress" prefetch={false}>
+              <BarChart3 aria-hidden="true" />
+              <span className="study-links__text">
+                <span className="study-links__title">Your progress</span>
+                <span className="study-links__line">
+                  {state?.toFix
+                    ? `${plural(state.toFix, 'question')} to fix, and your weakest subjects`
+                    : 'How ready you are, and what to work on'}
+                </span>
+              </span>
+              <ChevronRight aria-hidden="true" />
+            </Link>
+          </li>
+          <li>
+            <Link href="/flashcards" prefetch={false}>
+              <Layers aria-hidden="true" />
+              <span className="study-links__text">
+                <span className="study-links__title">Flashcards</span>
+                <span className="study-links__line">
+                  {flashcardTotal} sign and rule cards: answer from memory, then check
+                </span>
+              </span>
+              <ChevronRight aria-hidden="true" />
+            </Link>
+          </li>
+          <li>
+            <Link href="/handbooks" prefetch={false}>
+              <BookOpen aria-hidden="true" />
+              <span className="study-links__text">
+                <span className="study-links__title">Handbook</span>
+                <span className="study-links__line">
+                  The official chapters, and which ones the test covers
+                </span>
+              </span>
+              <ChevronRight aria-hidden="true" />
+            </Link>
+          </li>
+        </ul>
+      </section>
+
+      {state?.history.length ? (
+        <section className="home-section" aria-labelledby="recent-title">
+          <div className="home-section__head">
+            <h2 id="recent-title">Recent</h2>
+            <Link className="quiet-link" href="/progress#history-title" prefetch={false}>
+              All attempts
+            </Link>
+          </div>
+          <ul className="history-list">
+            {state.history.slice(0, 3).map((entry) => (
+              <li key={entry.id}>
+                <Link
+                  className="history-row"
+                  href={
+                    entry.session
+                      ? `/results?historyId=${encodeURIComponent(entry.id)}`
+                      : '/progress'
+                  }
+                  prefetch={false}
+                >
+                  <span className="history-row__name">
+                    {entry.session ? sessionLabel(entry.session) : getExamMode(entry.mode).label}
+                  </span>
+                  <span className="history-row__score">
+                    {entry.correct} of {entry.total}
+                    {entry.passed === null ? null : (
+                      <span
+                        className={
+                          entry.passed
+                            ? 'history-row__verdict is-pass'
+                            : 'history-row__verdict is-fail'
+                        }
+                      >
+                        {' · '}
+                        {entry.passed ? 'Passed' : 'Not passed'}
+                      </span>
+                    )}
+                  </span>
+                  <span className="history-row__when">{formatAgo(entry.completedAt)}</span>
+                  <ChevronRight className="history-row__chevron" aria-hidden="true" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <ConfirmDialog
-        error={storageError}
-        open={clearHistoryOpen}
-        title="Clear recent score history?"
-        description="This removes the saved scores shown on the home page from this browser."
-        onCancel={() => setClearHistoryOpen(false)}
-        onConfirm={clearHistory}
-      />
-      <ConfirmDialog
-        error={storageError}
-        open={resetConfirmMode !== null}
-        title="Reset progress?"
-        description="This will clear your current session and start over. Your answers so far will be lost."
-        confirmLabel="Reset"
-        cancelLabel="Cancel"
-        onCancel={() => setResetConfirmMode(null)}
-        onConfirm={() => {
-          if (resetConfirmMode) {
-            startFreshForMode(resetConfirmMode);
-          }
-        }}
-      />
-      <ConfirmDialog
-        error={storageError}
-        open={fullTestResetOpen}
-        title="Start fresh full test?"
-        description="This will discard your current full-test session and start a new one."
-        confirmLabel="Start Fresh"
-        cancelLabel="Cancel"
-        onCancel={() => setFullTestResetOpen(false)}
-        onConfirm={() => {
-          startFreshFullTest();
-        }}
-      />
-      <ConfirmDialog
-        error={storageError}
-        open={resetAllConfirmOpen}
-        title="Reset all practice sessions?"
-        description="This clears saved practice sessions, including retakes. Your full-test session and completed scores are kept."
-        confirmLabel="Reset All"
-        cancelLabel="Cancel"
-        onCancel={() => setResetAllConfirmOpen(false)}
-        onConfirm={resetAllSessions}
+        open={discard !== null}
+        title="Discard this attempt?"
+        description={
+          discard
+            ? `Your ${Object.keys(discard.answers).length} answers in this ${sessionLabel(discard).toLowerCase()} will be lost. Finished rounds and your progress are not affected.`
+            : ''
+        }
+        confirmLabel="Discard"
+        onCancel={() => setDiscard(null)}
+        onConfirm={confirmDiscard}
+        error={error}
       />
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
+}
+
+function Readiness({ progress }: { progress: ProgressStore }) {
+  return (
+    <dl className="hero__readiness">
+      {(['rules', 'signs'] as const).map((category) => {
+        const estimate = estimatePartScore(progress, category);
+        return (
+          <div key={category}>
+            <dt>{category === 'rules' ? 'Road rules' : 'Road signs'}</dt>
+            <dd>
+              {estimate === null ? (
+                <span className="hero__readiness-none">
+                  {plural(ESTIMATE_MIN_ANSWERS - answersIn(progress, category), 'more answer')} for
+                  an estimate
+                </span>
+              ) : (
+                <>
+                  About <strong>{estimate}</strong> of 20
+                  <span
+                    className={estimate >= 16 ? 'hero__verdict is-pass' : 'hero__verdict is-fail'}
+                  >
+                    {estimate >= 16 ? 'pass' : 'below 16'}
+                  </span>
+                </>
+              )}
+            </dd>
+          </div>
+        );
+      })}
+      <Link className="quiet-link" href="/progress" prefetch={false}>
+        See what to work on
+      </Link>
+    </dl>
+  );
+}
+
+/** The clock keeps running while away, as in the real test. */
+function timeLeft(expiresAt: number | null): string {
+  if (expiresAt === null) return '';
+  const minutes = Math.ceil((expiresAt - Date.now()) / 60000);
+  if (minutes <= 0) return ' · time is up, open it to see your score';
+  return ` · ${plural(minutes, 'minute')} left`;
+}
+
+function lastScore(history: HistoryEntry[] | undefined, mode: string): string {
+  if (!history) return ' ';
+  const last = history.find((entry) => entry.mode === mode);
+  if (!last) return 'Not taken yet';
+  return `Last: ${last.correct} of ${last.total}, ${formatAgo(last.completedAt)}`;
 }

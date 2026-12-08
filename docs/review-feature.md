@@ -1,5 +1,10 @@
 # Review
 
+> Replaced on 2026-12-08 by the Progress page (`/progress`; `/review` redirects there). The saved and
+> missed lists below still use the same `nsLearner.review` store, but the colours and labels described
+> here are gone: Progress shows "Questions to fix" (missed, most missed first) and "Saved by you". Kept
+> for the history of the store's rules.
+
 Review is a browser-local revision list, separate from attempt flags and score history.
 
 - Completed attempts add incorrect answers once per attempt. Correct and unanswered questions do not add mistakes. In-progress answers are not counted until submission.

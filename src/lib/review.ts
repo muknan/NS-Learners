@@ -59,9 +59,3 @@ export async function updateReview(change: (store: ReviewStore) => void): Promis
   if (navigator.locks) await navigator.locks.request(REVIEW_KEY, write);
   else write();
 }
-
-export function reviewPriority(count: number): { tone: string; label: string } {
-  if (count >= 4) return { tone: 'high', label: 'Focus here' };
-  if (count >= 2) return { tone: 'medium', label: 'Practice more' };
-  return { tone: 'low', label: 'Refresh' };
-}

@@ -30,7 +30,7 @@ test('keyboard outlines fit the clipped exam content and answer list', async ({ 
   await expect(page.getByTestId('exam-shell')).toBeVisible();
   await page.keyboard.press('Tab');
   for (const [name, control] of [
-    ['save', page.getByRole('button', { name: 'Save to Review', exact: true })],
+    ['save', page.getByRole('button', { name: 'Save question', exact: true })],
     ['answer', page.getByRole('radio').first()],
   ] as const) {
     await control.focus();
@@ -46,28 +46,48 @@ for (const theme of ['light', 'dark'] as const) {
   test(`${theme}: narrow study pages and dialogs visual audit`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: theme });
-    for (const route of ['/', '/flashcards/', '/review/', '/handbooks/']) {
+    for (const route of [
+      '/',
+      '/progress/',
+      '/flashcards/',
+      '/flashcards/?sheet=signs',
+      '/handbooks/',
+    ]) {
       await page.goto(route);
       await expect(page.locator('main')).toBeVisible();
+      // Judge the finished page: nothing still loading, every picture drawn.
+      await expect(page.getByText(/^(Loading|Getting)\b/)).toHaveCount(0);
+      await page.evaluate(async () => {
+        for (const img of Array.from(document.images)) img.loading = 'eager';
+        await Promise.all(Array.from(document.images).map((img) => img.decode().catch(() => {})));
+      });
       await page.screenshot({
         animations: 'disabled',
-        path: test.info().outputPath(`${route.replaceAll('/', '') || 'home'}.png`),
+        path: test
+          .info()
+          .outputPath(`${route.replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '') || 'home'}.png`),
         fullPage: true,
+        // The 80-sign sheet is taller than a screenshot may be at an iPhone's 3x.
+        scale: 'css',
       });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         390,
       );
-      if (route === '/' || route === '/flashcards/') {
-        await page
-          .getByRole('button', { name: route === '/' ? 'Settings' : 'Details', exact: true })
-          .click();
+      if (route === '/') {
+        const opener = page.getByRole('button', { name: 'Settings', exact: true });
+        await opener.click();
         await expect(page.getByRole('dialog')).toBeVisible();
+        // Opened by a tap or click, the dialog takes focus itself: no ring on its first button
+        // (Safari drew one round the close button). Tab still reaches every control.
+        await expect(page.getByRole('dialog')).toBeFocused();
+        await expect(page.locator('.modal :focus-visible')).toHaveCount(0);
         await page.screenshot({
           animations: 'disabled',
-          path: test.info().outputPath(`${route === '/' ? 'settings' : 'details'}.png`),
+          path: test.info().outputPath('settings.png'),
         });
         await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
         await expect(page.getByRole('dialog')).toBeHidden();
+        await expect(opener).toBeFocused();
       }
     }
   });
@@ -83,7 +103,7 @@ for (const theme of ['light', 'dark'] as const) {
       [740, 320],
     ]) {
       await page.setViewportSize({ width: width!, height: height! });
-      const save = page.getByRole('button', { name: 'Save to Review', exact: true });
+      const save = page.getByRole('button', { name: 'Save question', exact: true });
       await save.hover();
       await page.screenshot({
         animations: 'disabled',
@@ -103,7 +123,7 @@ for (const theme of ['light', 'dark'] as const) {
         fullPage: true,
       });
       await page.keyboard.press('Enter');
-      const saved = page.getByRole('button', { name: 'Saved to Review', exact: true });
+      const saved = page.getByRole('button', { name: 'Saved question', exact: true });
       await expect(saved).toHaveAttribute('aria-pressed', 'true');
       await expect.soft(saved).not.toHaveAttribute('title');
       await page.screenshot({

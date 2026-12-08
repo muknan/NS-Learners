@@ -6,13 +6,10 @@ export default function ExamError({ reset }: { reset: () => void }) {
   return (
     <main className="page-shell">
       <section className="error-state" role="alert">
-        <h1>Your session encountered an error.</h1>
-        <p>
-          Retry loading your saved attempt, or return home. Your saved answers have not been
-          cleared.
-        </p>
-        <div className="results-actions">
-          <Button onClick={reset}>Retry</Button>
+        <h1>This practice didn&apos;t load</h1>
+        <p>Your saved answers are still here. Try again, or go home and resume from there.</p>
+        <div className="empty-page__actions">
+          <Button onClick={reset}>Try again</Button>
           <ButtonLink href="/" tone="secondary">
             Go home
           </ButtonLink>

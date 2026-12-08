@@ -9,6 +9,8 @@ export type TimerMinutes = number | null;
 export type ExamSource = 'full' | 'missed';
 export type ModeId =
   | 'full-test'
+  | 'rules-test'
+  | 'signs-test'
   | 'rules-drill'
   | 'signs-drill'
   | 'assisted'
@@ -59,6 +61,10 @@ export interface ExamSession {
   phase: ExamPhase;
   source: ExamSource;
   mode: ModeId;
+  /** Set for focused practice (e.g. "Chapter 2 practice"). */
+  title?: string | undefined;
+  /** Why each question was picked, for practice rounds. */
+  pickReasons?: Record<string, 'missed' | 'new' | 'refresh' | 'extra'> | undefined;
   questionIds: string[];
   optionOrder: Record<string, AnswerOption['id'][]>;
   currentIndex: number;

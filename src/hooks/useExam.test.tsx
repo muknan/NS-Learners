@@ -51,7 +51,8 @@ describe('useExam', () => {
 
   it('restores the previous auto-advance preference when instant feedback is disabled', async () => {
     const user = userEvent.setup();
-    const session = createExamSession({ questions, mode: 'full-test' });
+    // Tests start with auto-advance off; this learner had turned it on.
+    const session = { ...createExamSession({ questions, mode: 'full-test' }), autoAdvance: true };
 
     render(
       <ExamProvider initialSession={session}>

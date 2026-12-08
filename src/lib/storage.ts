@@ -67,6 +67,42 @@ export function saveAdvanceDuration(value: number): boolean {
   }
 }
 
+export const ROUND_SIZE_KEY = 'nsLearner.roundSize';
+export const ROUND_SIZES = [10, 20] as const;
+export type RoundSize = (typeof ROUND_SIZES)[number];
+
+export function readRoundSize(): RoundSize {
+  try {
+    return getStorage('local')?.getItem(ROUND_SIZE_KEY) === '20' ? 20 : 10;
+  } catch {
+    return 10;
+  }
+}
+
+export function saveRoundSize(size: RoundSize): boolean {
+  try {
+    const storage = getStorage('local');
+    if (!storage) return false;
+    storage.setItem(ROUND_SIZE_KEY, String(size));
+    notifySessionChange();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Runs `task` holding a named Web Lock when the browser has them, so two tabs can't write
+ * the same data at once. Browsers without Web Locks (older Safari, some in-app browsers)
+ * run it directly instead of failing.
+ */
+export async function withLock<T>(name: string, task: () => T | Promise<T>): Promise<T> {
+  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+    return navigator.locks.request(name, async () => task());
+  }
+  return task();
+}
+
 export function readCurrentSession(): ExamSession | null {
   return normalizeSession(readJson(CURRENT_SESSION_KEY, 'local'));
 }
@@ -312,6 +348,12 @@ function normalizeSession(value: unknown): ExamSession | null {
         : 'in-progress',
     source: candidate.source === 'missed' ? 'missed' : 'full',
     mode,
+    ...(typeof candidate.title === 'string' && candidate.title.trim()
+      ? { title: candidate.title.slice(0, 80) }
+      : {}),
+    ...(candidate.pickReasons && typeof candidate.pickReasons === 'object'
+      ? { pickReasons: normalizeReasons(candidate.pickReasons, ids) }
+      : {}),
     questionIds: candidate.questionIds.filter((id): id is string => typeof id === 'string'),
     optionOrder: normalizeStringRecord(candidate.optionOrder),
     currentIndex: candidate.currentIndex,
@@ -353,6 +395,18 @@ function normalizeSession(value: unknown): ExamSession | null {
         : (candidate.expiresAt ?? null),
     completedAt: typeof candidate.completedAt === 'number' ? candidate.completedAt : null,
   };
+}
+
+function normalizeReasons(
+  value: object,
+  ids: readonly string[],
+): NonNullable<ExamSession['pickReasons']> {
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, 'missed' | 'new' | 'refresh' | 'extra'] =>
+        ids.includes(entry[0]) && ['missed', 'new', 'refresh', 'extra'].includes(entry[1]),
+    ),
+  );
 }
 
 function normalizeAdvanceDuration(value: unknown): number {

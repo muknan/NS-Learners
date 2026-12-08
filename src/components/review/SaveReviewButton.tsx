@@ -19,11 +19,10 @@ export function SaveReviewButton({
   return (
     <div className="review-save-control">
       <Button
-        size="sm"
         tone="ghost"
-        className={saved ? 'review-saved' : ''}
+        className={saved ? 'review-save is-on' : 'review-save'}
         disabled={!loaded}
-        aria-label={saved ? 'Saved to Review' : 'Save to Review'}
+        aria-label={saved ? 'Saved question' : 'Save question'}
         aria-pressed={saved}
         icon={<Bookmark aria-hidden="true" />}
         onClick={() => {
@@ -42,15 +41,13 @@ export function SaveReviewButton({
           });
         }}
       >
-        {saved ? 'Saved to Review' : 'Save to Review'}
+        <span className="exam-action-bar__label">{saved ? 'Saved' : 'Save'}</span>
       </Button>
       {errorOpen ? (
-        <Modal title="Review could not be saved" onClose={() => setErrorOpen(false)}>
-          <div className="confirm-dialog">
+        <Modal title="Couldn't save this question" onClose={() => setErrorOpen(false)}>
+          <div className="modal__body">
             <p role="alert">{error}</p>
-            <p>
-              Your exam answers are unchanged. Close this dialog and try saving to Review again.
-            </p>
+            <p>Your answers are fine. Go back and tap Save again.</p>
           </div>
           <footer className="modal__footer">
             <Button onClick={() => setErrorOpen(false)}>Back to question</Button>

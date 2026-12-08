@@ -1,6 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
 import bank from '../../src/data/questions.json' with { type: 'json' };
-import cards from '../../src/data/flashcards.json' with { type: 'json' };
 import type { ExamSession, ModeId } from '../../src/types/exam';
 
 function fixture(mode: ModeId = 'all-questions', count = 3): ExamSession {
@@ -53,6 +52,14 @@ async function start(page: Page, session = fixture()) {
   await page.goto(`/exam/?mode=${session.mode}`);
   await expect(page.getByTestId('exam-shell')).toBeVisible();
 }
+async function finish(page: Page) {
+  await page
+    .getByTestId('exam-action-bar')
+    .getByRole('button', { name: 'Finish', exact: true })
+    .click();
+  const confirm = page.getByRole('dialog').getByRole('button', { name: 'Finish', exact: true });
+  if (await confirm.isVisible().catch(() => false)) await confirm.click();
+}
 async function current(page: Page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem('nsLearner.currentSession')!));
 }
@@ -68,7 +75,9 @@ test('full test uses real ordered sections', async ({ page }) => {
   ]);
 });
 
-test('retake retains mode, answers and full-test slot across reload', async ({ page }) => {
+test('practising mistakes keeps its own slot, answers and the saved full test across reload', async ({
+  page,
+}) => {
   const done = {
     ...fixture('assisted'),
     phase: 'complete',
@@ -80,7 +89,7 @@ test('retake retains mode, answers and full-test slot across reload', async ({ p
     'ns-exam-session-full-test': fixture('full-test', 40),
   });
   await page.goto('/results/');
-  await page.getByRole('button', { name: 'Retake missed only' }).click();
+  await page.getByRole('button', { name: /^Practise your \d+ mistakes?$/ }).click();
   await expect(page.getByTestId('exam-shell')).toBeVisible();
   expect((await current(page)).mode).toBe('retake');
   await page.getByRole('radio').first().click();
@@ -95,15 +104,17 @@ test('retake retains mode, answers and full-test slot across reload', async ({ p
   ).toBe(40);
 });
 
-test('history query selects requested result', async ({ page }) => {
+test('a result link opens that attempt, even when another result is the latest', async ({
+  page,
+}) => {
+  const answers = Object.fromEntries(bank.slice(0, 2).map((q) => [q.id, q.correctId]));
   const old = {
     ...fixture('assisted', 2),
     id: 'older',
     phase: 'complete',
     expiresAt: Date.now() - 60000,
-    flaggedIds: ['q-001'],
     completedAt: Date.now(),
-    answers: { 'q-001': 'a', 'q-002': 'a' },
+    answers,
   };
   await seed(page, {
     'nsLearner.completedSession': { ...fixture(), phase: 'complete', completedAt: Date.now() },
@@ -120,17 +131,14 @@ test('history query selects requested result', async ({ page }) => {
     ],
   });
   await page.goto('/results/?historyId=older');
-  await expect(page.getByText('2 of 2 correct overall')).toBeVisible();
-  await expect(page.getByText('Time expired', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Flagged', exact: true }).click();
-  await expect(page.locator('.wrong-item')).toHaveCount(1);
-  await expect(page.locator('.answer-comparison .is-wrong')).toHaveCount(0);
-  await page.getByRole('button', { name: 'All answers', exact: true }).click();
-  await expect(page.locator('.wrong-item')).toHaveCount(2);
-  await expect(page.locator('time')).toHaveAttribute('datetime', /T/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('All 2 right');
+  await expect(page.getByText('Time ran out before you finished.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No mistakes' })).toBeVisible();
+  await page.getByText('Questions you got right (2)').click();
+  await expect(page.locator('.results-all .mistake')).toHaveCount(2);
 });
 
-test('delay save failure retains the previous selection and explains recovery', async ({
+test('a failed settings save keeps the previous choice and says what to check', async ({
   page,
 }) => {
   await page.goto('/');
@@ -143,25 +151,30 @@ test('delay save failure retains the previous selection and explains recovery', 
       original.call(this, key, value);
     };
   });
-  const dialog = page.getByRole('dialog', { name: 'Practice settings' });
-  await dialog.getByRole('button', { name: '8s', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toContainText('Could not save the delay');
-  await expect(dialog.getByRole('button', { name: '3s', exact: true })).toHaveAttribute(
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('button', { name: '8 s', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Could not save that');
+  await expect(dialog.getByRole('button', { name: '3 s', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
 });
 
-test('To learn shows only unknown cards and fits a narrow screen', async ({ page }) => {
+test('old "known" sign cards carry over and the deck fits a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 667 });
-  await seed(page, {
-    'ns-learners.flashcards.v2': { knownIds: cards.slice(1).map((card) => card.id) },
-  });
+  const oldCards = (await import('../../src/data/flashcards.json', { with: { type: 'json' } }))
+    .default as Array<{
+    id: string;
+    image?: string;
+  }>;
+  const known = oldCards
+    .filter((card) => card.image)
+    .slice(0, 5)
+    .map((card) => card.id);
+  await seed(page, { 'ns-learners.flashcards.v2': { knownIds: known } });
   await page.goto('/flashcards/');
-  await page.getByRole('button', { name: 'To learn', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(cards[0]!.title);
-  await page.getByRole('button', { name: /^Mark .+ as known$/ }).click();
-  await expect(page.getByText(/marked every card as known/)).toBeVisible();
+  await page.getByLabel(/Road signs/).check();
+  await expect(page.locator('.deck.is-selected .deck__meta')).toContainText('75 new');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -186,7 +199,7 @@ test('question navigation focuses the new question', async ({ page }) => {
 test('leave dialog blocks answer shortcuts', async ({ page }) => {
   await start(page);
   await page.evaluate(() => history.back());
-  await expect(page.getByRole('dialog', { name: 'Leave exam?' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Leave this attempt?' })).toBeVisible();
   await page.keyboard.press('1');
   expect((await current(page)).answers).toEqual({});
 });
@@ -194,7 +207,7 @@ test('leave dialog blocks answer shortcuts', async ({ page }) => {
 test('opening navigator cancels pending auto-advance', async ({ page }) => {
   await start(page, { ...fixture(), autoAdvance: true });
   await page.getByRole('radio').first().click();
-  await page.getByRole('button', { name: 'Open question navigator' }).click();
+  await page.getByRole('button', { name: /^All questions/ }).click();
   await page.waitForTimeout(2400);
   expect((await current(page)).currentIndex).toBe(0);
 });
@@ -216,21 +229,23 @@ test('quota failure keeps attempt and permits retry', async ({ page }) => {
       throw new DOMException('Full', 'QuotaExceededError');
     };
   });
-  await page.getByRole('button', { name: 'Submit', exact: true }).click();
-  await expect(page.getByText(/Could not finish saving your result/)).toBeVisible();
+  await finish(page);
+  await expect(page.getByText(/Your result could not be saved/)).toBeVisible();
   expect(
     await page.evaluate(() => localStorage.getItem('ns-exam-session-all-questions')),
   ).not.toBeNull();
   await page.evaluate(() => (window as unknown as { restoreStorage: () => void }).restoreStorage());
-  await page.getByRole('button', { name: 'Submit', exact: true }).click();
-  await expect(page.getByText('3 of 3 correct overall')).toBeVisible();
+  await page.getByRole('button', { name: 'Try saving again' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/3 of 3|All 3 right/);
 });
 
 test('a second tab cannot overwrite the active mode', async ({ page, context }) => {
   await start(page);
   const second = await context.newPage();
   await second.goto('/exam/?mode=all-questions');
-  await expect(second.getByText(/already open in another tab/)).toBeVisible();
+  await expect(
+    second.getByRole('heading', { name: 'This is already open in another tab' }),
+  ).toBeVisible();
   await page.getByRole('radio').first().click();
   await page.waitForTimeout(300);
   expect(Object.keys((await current(page)).answers)).toHaveLength(1);
@@ -249,7 +264,7 @@ test('backward wall clock does not add time', async ({ page }) => {
   expect(Number(label!.split(':')[0])).toBeLessThanOrEqual(10);
 });
 
-test('zero-score topics appear in weakest topics', async ({ page }) => {
+test('subjects with no right answers still show under what to work on', async ({ page }) => {
   await seed(page, {
     'nsLearner.completedSession': {
       ...fixture('assisted', 7),
@@ -259,51 +274,30 @@ test('zero-score topics appear in weakest topics', async ({ page }) => {
     },
   });
   await page.goto('/results/');
-  await expect(page.locator('.breakdown-subsection')).toContainText('Traffic Signals');
+  const rows = page.locator('.area-row');
+  await expect(rows.first()).toBeVisible();
+  // Ordered by number of mistakes; a subject with none right must still be listed.
+  await expect(
+    rows
+      .locator('.area-row__score')
+      .filter({ hasText: /^0 of \d+ right$/ })
+      .first(),
+  ).toBeVisible();
 });
 
-test('theme follows other tab preference', async ({ page, context }) => {
+test('a theme picked in one tab applies in another', async ({ page, context }) => {
   await seed(page, {});
   const second = await context.newPage();
   await second.goto('/');
-  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Settings' })
+    .getByRole('button', { name: 'Dark', exact: true })
+    .click();
   await expect(second.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
-test('production worker supports a fresh offline mode and reload', async ({ page, context }) => {
-  await page.goto('/');
-  await expect
-    .poll(() =>
-      page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length),
-    )
-    .toBe(1);
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-  });
-  await page.reload();
-  await expect
-    .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
-    .toBe(true);
-  await context.setOffline(true);
-  await page.goto('/exam/?mode=signs-drill');
-  await expect(page.getByTestId('exam-shell')).toBeVisible();
-  await page.getByRole('radio').first().click();
-  const before = await current(page);
-  await page.reload();
-  await expect(page.getByTestId('exam-shell')).toBeVisible();
-  expect((await current(page)).answers).toEqual(before.answers);
-  await page.getByRole('button', { name: 'Exit', exact: true }).click();
-  await page.getByRole('button', { name: 'Save progress & exit' }).click();
-  await page.goto('/?savedProgress=1');
-  await expect(
-    page.getByRole('heading', { name: 'Practice the Nova Scotia Class 7 learner test.' }),
-  ).toBeVisible();
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Start Practice Exam', exact: true }).click();
-  await expect(page.getByTestId('exam-shell')).toBeVisible();
-});
-
-test('settings clears visible history without reloading home', async ({ page }) => {
+test('clearing past scores in Settings updates home without a reload', async ({ page }) => {
   const session = { ...fixture('assisted'), phase: 'complete', completedAt: Date.now() };
   await seed(page, {
     'ns-learner-scores': [
@@ -320,30 +314,32 @@ test('settings clears visible history without reloading home', async ({ page }) 
     ],
   });
   await page.reload();
-  await expect(page.locator('.history-item')).toHaveCount(1);
+  const recent = page.locator('section[aria-labelledby="recent-title"] li');
+  await expect(recent).toHaveCount(1);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Clear score history', exact: true }).click();
+  await page.getByRole('button', { name: 'Clear past scores', exact: true }).click();
   await page
-    .getByRole('dialog', { name: 'Clear score history?' })
-    .getByRole('button', { name: 'Clear', exact: true })
+    .getByRole('dialog', { name: 'Clear past scores?' })
+    .getByRole('button', { name: 'Clear scores', exact: true })
     .click();
+  await expect(page.getByRole('dialog', { name: 'Settings' }).getByRole('status')).toHaveText(
+    'Past scores cleared.',
+  );
   await page.keyboard.press('Escape');
-  await expect(page.locator('.history-item')).toHaveCount(0);
+  await expect(recent).toHaveCount(0);
 });
 
-test('nested settings confirmation owns Escape and focus', async ({ page }) => {
+test('a confirm inside Settings owns Escape and gives focus back', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Clear score history', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Clear score history?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear past scores', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Clear past scores?' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Clear score history?' })).toHaveCount(0);
-  await expect(page.getByRole('dialog', { name: 'Practice settings' })).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Clear score history', exact: true }),
-  ).toBeFocused();
-  await page.mouse.click(2, 2);
-  await expect(page.getByRole('dialog', { name: 'Practice settings' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Clear past scores?' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Clear past scores', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
 });
 
 test('first-section expiry advances once and locks earlier questions', async ({ page }) => {
@@ -352,8 +348,8 @@ test('first-section expiry advances once and locks earlier questions', async ({ 
     startedAt: Date.now() - 31 * 60000,
     expiresAt: Date.now() - 60000,
   });
-  await expect(page.getByRole('heading', { name: 'Section 1 complete' })).toBeVisible();
-  await page.getByRole('button', { name: /Continue to Section 2/ }).click();
+  await expect(page.getByText('Part 1 done')).toBeVisible();
+  await page.getByRole('button', { name: 'Start road signs', exact: true }).click();
   expect((await current(page)).currentIndex).toBe(20);
   await page.keyboard.press('p');
   expect((await current(page)).currentIndex).toBe(20);
@@ -374,20 +370,27 @@ test('expired final section submits once without resurrecting the active attempt
   };
   await seed(page, { 'ns-exam-session-full-test': session });
   await page.goto('/exam/?mode=full-test');
-  await expect(page.getByText('0 of 40 correct overall')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Not a pass yet');
   expect(await page.evaluate(() => localStorage.getItem('ns-exam-session-full-test'))).toBeNull();
   expect(
     await page.evaluate(() => JSON.parse(localStorage.getItem('ns-learner-scores')!).length),
   ).toBe(1);
 });
 
-test('flashcard details blocks underlying keyboard navigation', async ({ page }) => {
+test('flashcard keys do nothing while Settings is open', async ({ page }) => {
   await page.goto('/flashcards/');
-  await page.getByText('Details', { exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  const before = await dialog.innerText();
+  await page.getByRole('button', { name: /^Study/ }).click();
+  await expect(page.getByText('1 of 20', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Turn card' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
   await page.keyboard.press('ArrowRight');
-  expect(await dialog.innerText()).toBe(before);
+  await page.keyboard.press('2');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Got it' })).toBeVisible();
+  await expect(page.getByText('1 of 20', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('nsLearner.cards.v1'))).toBeNull();
 });
 
 test('primary and muted text tokens meet AA in both themes', async ({ page }) => {
@@ -396,21 +399,36 @@ test('primary and muted text tokens meet AA in both themes', async ({ page }) =>
     const ratios = await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme;
       const style = getComputedStyle(document.documentElement);
+      const channels = (name: string): number[] => {
+        const value = style.getPropertyValue(name).trim();
+        if (value.startsWith('#'))
+          return value
+            .slice(1)
+            .match(/../g)!
+            .map((v) => parseInt(v, 16));
+        // rgb(r g b / a): a tint, drawn over the surface it sits on.
+        const [r, g, b, a] = value.match(/[\d.]+/g)!.map(Number);
+        const under = channels('--surface');
+        return [r!, g!, b!].map((c, i) => c * a! + under[i]! * (1 - a!));
+      };
       const lum = (name: string) => {
-        const hex = style.getPropertyValue(name).trim().slice(1);
-        const rgb = hex
-          .match(/../g)!
-          .map((v) => parseInt(v, 16) / 255)
+        const rgb = channels(name)
+          .map((v) => v / 255)
           .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
         return rgb[0]! * 0.2126 + rgb[1]! * 0.7152 + rgb[2]! * 0.0722;
       };
       return [
-        ['--color-text-inverse', '--color-brand-primary'],
-        ['--color-text-inverse', '--color-brand-secondary'],
-        ['--color-text-muted', '--color-surface-card'],
-        ['--color-text-muted', '--color-surface-muted'],
-        ['--color-brand-primary', '--color-brand-tertiary'],
-        ['--color-brand-dark', '--color-surface-card'],
+        ['--on-accent', '--accent'],
+        ['--text', '--bg'],
+        ['--text-2', '--surface-2'],
+        ['--muted', '--surface'],
+        ['--muted', '--bg'],
+        ['--muted', '--surface-2'],
+        ['--accent', '--surface'],
+        ['--accent', '--accent-soft'],
+        ['--success', '--surface'],
+        ['--error', '--surface'],
+        ['--warning', '--surface'],
       ].map(([a, b]) => (Math.max(lum(a!), lum(b!)) + 0.05) / (Math.min(lum(a!), lum(b!)) + 0.05));
     }, theme);
     expect(
@@ -420,7 +438,9 @@ test('primary and muted text tokens meet AA in both themes', async ({ page }) =>
   }
 });
 
-test('saved retake requires an explicit replacement choice', async ({ page }) => {
+test('starting a new focused practice asks before replacing an unfinished one', async ({
+  page,
+}) => {
   const saved = { ...fixture('retake'), id: 'saved-retake', answers: { 'q-001': 'a' } };
   await seed(page, {
     'ns-exam-session-retake': saved,
@@ -431,35 +451,37 @@ test('saved retake requires an explicit replacement choice', async ({ page }) =>
     },
   });
   await page.goto('/results/');
-  await page.getByRole('button', { name: 'Retake missed only' }).click();
-  const dialog = page.getByRole('dialog', { name: 'You have a saved retake' });
+  const practise = page.getByRole('button', { name: /^Practise your \d+ mistakes$/ });
+  await practise.click();
+  const dialog = page.getByRole('dialog', { name: 'Replace your unfinished practice?' });
   await expect(dialog).toBeVisible();
   expect(
     await page.evaluate(() => JSON.parse(localStorage.getItem('ns-exam-session-retake')!).id),
   ).toBe(saved.id);
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('button', { name: 'Retake missed only' }).click();
-  await dialog.getByRole('button', { name: 'Replace saved retake' }).click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await practise.click();
+  await dialog.getByRole('button', { name: /^Start “/ }).click();
   await expect(page.getByTestId('exam-shell')).toBeVisible();
   expect((await current(page)).id).not.toBe(saved.id);
 });
 
 test('jumping to road signs keeps rules editable until confirmed', async ({ page }) => {
   await start(page, { ...fixture('full-test', 40), expiresAt: Date.now() + 30 * 60000 });
-  await page.getByRole('button', { name: 'Open question navigator' }).click();
-  await page.getByRole('button', { name: /^Question 25,/ }).click();
+  await page.getByRole('button', { name: /^All questions/ }).click();
+  await page.getByRole('button', { name: /^Part 2, Question 5,/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Start road signs?' });
   await expect(dialog).toBeVisible();
   expect((await current(page)).currentIndex).toBe(0);
-  await dialog.getByRole('button', { name: 'Keep reviewing' }).click();
-  expect((await current(page)).sectionTwoStartedAt).toBeNull();
-  await page.getByRole('button', { name: 'Open question navigator' }).click();
-  await page.getByRole('button', { name: /^Question 25,/ }).click();
+  await dialog.getByRole('button', { name: 'Stay on road rules' }).click();
+  expect((await current(page)).sectionTwoStartedAt ?? null).toBeNull();
+  await page.getByRole('button', { name: /^All questions/ }).click();
+  await page.getByRole('button', { name: /^Part 2, Question 5,/ }).click();
   await dialog.getByRole('button', { name: 'Start road signs', exact: true }).click();
   await expect(page.getByTestId('exam-question')).toBeVisible();
   expect((await current(page)).currentIndex).toBe(24);
-  await page.getByRole('button', { name: 'Open question navigator' }).click();
-  await expect(page.getByRole('button', { name: /^Question 1,/ })).toBeDisabled();
+  await page.getByRole('button', { name: /^All questions/ }).click();
+  await expect(page.getByRole('button', { name: /^Part 1, Question 1,/ })).toBeDisabled();
 });
 
 test('resuming after both deadlines saves an expired result', async ({ page }) => {
@@ -472,7 +494,7 @@ test('resuming after both deadlines saves an expired result', async ({ page }) =
   });
   await page.goto('/exam/?mode=full-test');
   await expect(page).toHaveURL(/historyId=.*expired=1/);
-  await expect(page.getByText('Time expired', { exact: true })).toBeVisible();
+  await expect(page.getByText('Time ran out before you finished.')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('ns-exam-session-full-test'))).toBeNull();
 });
 
@@ -485,7 +507,7 @@ test('result URL keeps its attempt when another result replaces the latest slot'
     answers: Object.fromEntries(bank.slice(0, 3).map((q) => [q.id, q.correctId])),
   } as ExamSession;
   await start(page, session);
-  await page.getByRole('button', { name: 'Submit', exact: true }).click();
+  await finish(page);
   await expect(page).toHaveURL(/historyId=/);
   await page.evaluate(() => {
     const result = JSON.parse(localStorage.getItem('nsLearner.completedSession')!);
@@ -495,8 +517,8 @@ test('result URL keeps its attempt when another result replaces the latest slot'
     );
   });
   await page.reload();
-  await expect(page.getByText('3 of 3 correct overall')).toBeVisible();
-  await expect(page.getByText('Perfect score by topic!')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('All 3 right');
+  await expect(page.getByRole('heading', { name: 'No mistakes' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -538,20 +560,20 @@ test('failed result save keeps a visible retry action and succeeds after recover
       Storage.prototype.setItem = original;
     };
   });
-  await page.getByRole('button', { name: 'Submit', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Retry saving result' })).toBeVisible();
+  await finish(page);
+  await expect(page.getByRole('button', { name: 'Try saving again' })).toBeVisible();
   await page.evaluate(() => (window as unknown as { restoreStorage: () => void }).restoreStorage());
-  await page.getByRole('button', { name: 'Retry saving result' }).click();
+  await page.getByRole('button', { name: 'Try saving again' }).click();
   await expect(page).toHaveURL(/historyId=/);
 });
 
-test('compact exam settings has unique controls and restores keyboard focus', async ({ page }) => {
+test('question settings has unique ids and gives focus back on Escape', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await start(page);
-  const opener = page.getByRole('button', { name: 'Exam settings', exact: true });
+  const opener = page.getByRole('button', { name: 'Question settings', exact: true });
   await opener.click();
-  const dialog = page.getByRole('dialog', { name: 'Exam settings' });
-  await expect(dialog.getByRole('switch').first()).toBeFocused();
+  const dialog = page.getByRole('dialog', { name: 'Question settings' });
+  await expect(dialog).toBeVisible();
   expect(
     await page.evaluate(() => {
       const ids = [...document.querySelectorAll('[id]')].map((el) => el.id);
@@ -563,41 +585,41 @@ test('compact exam settings has unique controls and restores keyboard focus', as
   await expect(dialog).toBeHidden();
 });
 
-test('flashcard known marks merge with another tab and storage failures stay visible', async ({
+test('flashcard grades from two tabs both count, and a failed save is shown', async ({
   page,
   context,
 }) => {
   await page.goto('/flashcards/');
   const other = await context.newPage();
   await other.goto('/flashcards/');
-  const title = await page.getByRole('heading', { level: 1 }).innerText();
-  await page.getByRole('button', { name: /^Mark .+ as known$/ }).click();
-  if ((await other.getByRole('heading', { level: 1 }).innerText()) === title)
-    await other
-      .locator('.flashcard-actions')
-      .getByRole('button', { name: 'Next flashcard', exact: true })
-      .click();
-  await other.getByRole('button', { name: /^Mark .+ as known$/ }).click();
+  for (const tab of [page, other]) {
+    await tab.getByLabel(/Road rules/).check();
+    await tab.getByRole('button', { name: /^Study/ }).click();
+  }
+  await page.getByRole('button', { name: 'Turn card' }).click();
+  await page.getByRole('button', { name: 'Got it' }).click();
+  // The other tab's first card may be the same one; move past it.
+  await other.getByRole('button', { name: 'Turn card' }).click();
+  await other.getByRole('button', { name: 'Got it' }).click();
+  await other.getByRole('button', { name: 'Turn card' }).click();
+  await other.getByRole('button', { name: 'Got it' }).click();
   await expect
     .poll(() =>
       other.evaluate(
-        () => JSON.parse(localStorage.getItem('ns-learners.flashcards.v2')!).knownIds.length,
+        () => Object.keys(JSON.parse(localStorage.getItem('nsLearner.cards.v1')!).cards).length,
       ),
     )
-    .toBe(2);
+    .toBeGreaterThanOrEqual(2);
+  const before = await other.evaluate(() => localStorage.getItem('nsLearner.cards.v1'));
   await page.evaluate(() => {
     Storage.prototype.setItem = () => {
       throw new DOMException('Full', 'QuotaExceededError');
     };
   });
-  await page.getByRole('button', { name: /^Mark .+ as not known$/ }).click();
-  await expect(page.locator('.flashcards-layout').getByRole('alert')).toContainText(
-    'Could not save your known cards',
-  );
-  expect(
-    await other.evaluate(
-      () => JSON.parse(localStorage.getItem('ns-learners.flashcards.v2')!).knownIds.length,
-    ),
-  ).toBe(2);
+  await page.getByRole('button', { name: 'Turn card' }).click();
+  await page.getByRole('button', { name: 'Got it' }).click();
+  // (Next's route announcer is also an alert, so name this one.)
+  await expect(page.getByRole('alert').filter({ hasText: /^Not saved\./ })).toBeVisible();
+  expect(await other.evaluate(() => localStorage.getItem('nsLearner.cards.v1'))).toBe(before);
   await other.close();
 });

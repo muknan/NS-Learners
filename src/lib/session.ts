@@ -53,6 +53,8 @@ export function createExamSession({
   questionIds,
   mode = 'full-test',
   autoAdvanceDurationMs = 3000,
+  title,
+  pickReasons,
 }: {
   questions: readonly Question[];
   settings?: ExamSettings;
@@ -60,6 +62,8 @@ export function createExamSession({
   questionIds?: readonly string[];
   mode?: ExamMode;
   autoAdvanceDurationMs?: number;
+  title?: string;
+  pickReasons?: ExamSession['pickReasons'];
 }): ExamSession {
   const modeConfig = getExamMode(mode);
   const questionCount = questionIds?.length ? 'all' : modeConfig.questionCount;
@@ -70,6 +74,8 @@ export function createExamSession({
     questionCount,
     questionIds,
     modeConfig.filter,
+    // Practice rounds come already ordered; a full list (retake) is shuffled.
+    !pickReasons,
   );
   const now = Date.now();
   const instantFeedback = modeConfig.defaultInstantFeedback;
@@ -77,19 +83,21 @@ export function createExamSession({
     ...normalizeSettings(settings),
     instantFeedback: modeConfig.defaultInstantFeedback,
     questionCount,
-    timerMinutes: modeConfig.timerMinutes,
+    timerMinutes: modeConfig.partMinutes,
     autoAdvance: modeConfig.defaultAutoAdvance,
     autoAdvanceDurationMs,
   };
 
   return {
-    id: globalThis.crypto?.randomUUID?.() ?? String(now),
+    id: globalThis.crypto?.randomUUID?.() ?? `${now}-${Math.random().toString(36).slice(2)}`,
     version: 2,
     sectionTwoStartedAt: null,
     sectionBreakSeen: false,
     phase: 'in-progress',
     source,
     mode: modeConfig.id,
+    ...(title ? { title } : {}),
+    ...(pickReasons ? { pickReasons } : {}),
     questionIds: selectedQuestions.map((question) => question.id),
     optionOrder: Object.fromEntries(
       selectedQuestions.map((question) => [
@@ -108,7 +116,7 @@ export function createExamSession({
     shouldAutoAdvance: false,
     settings: sessionSettings,
     startedAt: now,
-    expiresAt: mode === 'full-test' ? now + 30 * 60 * 1000 : null,
+    expiresAt: modeConfig.partMinutes ? now + modeConfig.partMinutes * 60 * 1000 : null,
     completedAt: null,
   };
 }
@@ -162,11 +170,16 @@ function selectQuestions(
   count: QuestionCount,
   forcedQuestionIds?: readonly string[],
   filter: QuestionFilter = 'all',
+  shuffleForced = true,
 ): Question[] {
   if (forcedQuestionIds?.length) {
-    const forced = new Set(forcedQuestionIds);
-    const selected = questions.filter((question) => forced.has(question.id));
-    return shuffle(selected).slice(0, count === 'all' || count === null ? selected.length : count);
+    const byId = new Map(questions.map((question) => [question.id, question]));
+    const selected = [...new Set(forcedQuestionIds)].flatMap((id) => {
+      const question = byId.get(id);
+      return question ? [question] : [];
+    });
+    const ordered = shuffleForced ? shuffle(selected) : selected;
+    return ordered.slice(0, count === 'all' || count === null ? ordered.length : count);
   }
 
   if (count === 'all' || count === null) {

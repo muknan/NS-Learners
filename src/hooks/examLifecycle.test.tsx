@@ -19,7 +19,7 @@ it('an exam rendering error preserves the saved attempt and offers retry', () =>
   render(<ExamError reset={reset} />);
   expect(JSON.parse(localStorage.getItem('ns-exam-session-full-test')!).id).toBe(session.id);
   expect(JSON.parse(localStorage.getItem('nsLearner.currentSession')!).id).toBe(session.id);
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(reset).toHaveBeenCalledOnce();
 });
 

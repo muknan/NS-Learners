@@ -3,6 +3,7 @@
 import { X } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
+import { openerForDialog } from '@/components/ui/returnFocus';
 import { lockBodyScroll } from '@/components/ui/scrollLock';
 
 export function Modal({
@@ -21,9 +22,12 @@ export function Modal({
 
   useEffect(() => {
     const dialog = modalRef.current;
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previous = openerForDialog();
     const unlock = lockBodyScroll();
     dialog?.showModal();
+    // Focus the dialog, not its first button: Safari draws a focus ring on that button even
+    // after a tap. Screen readers still announce the dialog, Tab moves to its first control.
+    dialog?.focus();
     return () => {
       dialog?.close();
       unlock();
@@ -50,6 +54,7 @@ export function Modal({
       }}
       className="modal"
       ref={modalRef}
+      tabIndex={-1}
       aria-modal="true"
       aria-labelledby={titleId}
     >

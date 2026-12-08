@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { AppChrome } from '@/components/layout/AppChrome';
-import { CURRENT_SESSION_KEY, SESSION_CHANGE_EVENT } from '@/lib/storage';
-import type { ExamSession } from '@/types/exam';
 
 let pathname = '/';
 const push = vi.fn();
@@ -28,26 +26,30 @@ describe('AppChrome', () => {
       </AppChrome>,
     );
 
-    expect(screen.queryByLabelText(/home/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/NS Learner Test, home/i)).not.toBeInTheDocument();
     expect(screen.getByText('Exam route')).toBeInTheDocument();
   });
 
-  it.each(['/', '/handbooks', '/results'])('renders the site header on %s', (route) => {
-    pathname = route;
+  it.each(['/', '/handbooks', '/results', '/progress'])(
+    'renders the site header on %s',
+    (route) => {
+      pathname = route;
 
-    render(
-      <AppChrome>
-        <main>Page route</main>
-      </AppChrome>,
-    );
+      render(
+        <AppChrome>
+          <main>Page route</main>
+        </AppChrome>,
+      );
 
-    expect(screen.getByLabelText(/NS Learner Test Practice/i)).toBeInTheDocument();
-  });
+      expect(screen.getByLabelText(/NS Learner Test, home/i)).toBeInTheDocument();
+    },
+  );
 
   it.each([
-    ['/handbooks/', 'Handbooks'],
+    ['/handbooks/', 'Handbook'],
     ['/flashcards/', 'Flashcards'],
-  ])('marks the %s nav link active with trailing slashes', (route, label) => {
+    ['/progress/', 'Progress'],
+  ])('marks the %s nav links current with trailing slashes', (route, label) => {
     pathname = route;
 
     render(
@@ -56,55 +58,31 @@ describe('AppChrome', () => {
       </AppChrome>,
     );
 
-    expect(screen.getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');
+    const names = label === 'Flashcards' ? ['Flashcards', 'Cards'] : [label];
+    const links = names.flatMap((name) => screen.getAllByRole('link', { name }));
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) expect(link).toHaveAttribute('aria-current', 'page');
   });
 
-  it('updates the exam nav action when the active session is cleared', async () => {
-    window.localStorage.setItem(CURRENT_SESSION_KEY, JSON.stringify(createSession()));
-
+  it('says so when the browser goes offline and clears it when back online', () => {
     render(
       <AppChrome>
         <main>Page route</main>
       </AppChrome>,
     );
+    const online = vi.spyOn(window.navigator, 'onLine', 'get');
 
-    expect(await screen.findByRole('button', { name: /resume/i })).toBeInTheDocument();
-
+    online.mockReturnValue(false);
     act(() => {
-      window.localStorage.removeItem(CURRENT_SESSION_KEY);
-      window.dispatchEvent(new Event(SESSION_CHANGE_EVENT));
+      window.dispatchEvent(new Event('offline'));
     });
+    expect(screen.getByText(/You're offline/)).toBeInTheDocument();
 
-    await waitFor(() => expect(screen.getByRole('button', { name: /start/i })).toBeInTheDocument());
+    online.mockReturnValue(true);
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(screen.queryByText(/You're offline/)).not.toBeInTheDocument();
+    online.mockRestore();
   });
 });
-
-function createSession(): ExamSession {
-  return {
-    id: 'session-1',
-    phase: 'in-progress',
-    source: 'full',
-    mode: 'assisted',
-    questionIds: ['q-001'],
-    optionOrder: { 'q-001': ['a', 'b', 'c', 'd'] },
-    currentIndex: 0,
-    answers: {},
-    flaggedIds: [],
-    instantFeedback: false,
-    autoAdvance: false,
-    previousAutoAdvance: false,
-    autoAdvanceDurationMs: 3000,
-    autoAdvancedIds: [],
-    shouldAutoAdvance: false,
-    settings: {
-      instantFeedback: false,
-      questionCount: null,
-      timerMinutes: null,
-      autoAdvance: false,
-      autoAdvanceDurationMs: 3000,
-    },
-    startedAt: Date.now(),
-    expiresAt: null,
-    completedAt: null,
-  };
-}

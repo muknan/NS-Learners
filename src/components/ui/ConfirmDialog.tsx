@@ -12,6 +12,7 @@ export function ConfirmDialog({
   onCancel,
   onConfirm,
   error,
+  tone = 'danger',
 }: {
   open: boolean;
   title: string;
@@ -21,6 +22,7 @@ export function ConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void;
   error?: string;
+  tone?: 'danger' | 'primary';
 }) {
   if (!open) {
     return null;
@@ -28,15 +30,19 @@ export function ConfirmDialog({
 
   return (
     <Modal title={title} onClose={onCancel}>
-      <div className="confirm-dialog">
+      <div className="modal__body">
         <p>{description}</p>
-        {error ? <p role="alert">{error}</p> : null}
+        {error ? (
+          <p className="modal__error" role="alert">
+            {error}
+          </p>
+        ) : null}
       </div>
       <footer className="modal__footer">
         <Button tone="secondary" onClick={onCancel}>
           {cancelLabel}
         </Button>
-        <Button tone="danger" onClick={onConfirm}>
+        <Button tone={tone} onClick={onConfirm}>
           {confirmLabel}
         </Button>
       </footer>

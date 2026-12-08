@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, Keyboard, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   useCallback,
@@ -12,21 +12,23 @@ import {
 } from 'react';
 import { ExamActionBar } from '@/components/exam/ExamActionBar';
 import { ExamCard } from '@/components/exam/ExamCard';
-import { collectMistakes, updateReview } from '@/lib/review';
 import { ExamTopBar } from '@/components/exam/ExamTopBar';
 import { NavigatorDrawer } from '@/components/exam/NavigatorDrawer';
-import { Badge } from '@/components/ui/Badge';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
+import { ShortcutList } from '@/components/ui/ShortcutList';
 import { ToastViewport, type ToastMessage, type ToastType } from '@/components/ui/Toast';
 import { useExam, ExamProvider } from '@/hooks/useExam';
 import { useNavigationBlocker } from '@/hooks/useNavigationBlocker';
 import { useProgress } from '@/hooks/useProgress';
 import { useTimer } from '@/hooks/useTimer';
-import { getExamMode } from '@/lib/modes';
+import { getExamMode, sessionLabel } from '@/lib/modes';
+import { readProgress, recordCompletedSession, type ProgressStore } from '@/lib/progress';
 import { getQuestionById } from '@/lib/questions';
+import { collectMistakes, updateReview } from '@/lib/review';
 import { getQuestionResults, toHistoryEntry } from '@/lib/scoring';
+import { pickRound } from '@/lib/selection';
 import {
   completeSession,
   createExamSession,
@@ -34,28 +36,60 @@ import {
   getUnansweredQuestionNumbers,
 } from '@/lib/session';
 import {
-  clearSessionForMode,
   clearLocalFlag,
-  KEYBOARD_HINT_KEY,
+  clearSessionForMode,
   ADVANCE_DURATION_KEY,
   localGet,
-  readBooleanFlag,
   readAdvanceDuration,
+  readRoundSize,
   readSessionForMode,
   readSettings,
   RETAKE_QUESTIONS_KEY,
-  saveBooleanFlag,
   saveCompletedSession,
-  saveSessionForMode,
   saveHistory,
+  saveSessionForMode,
+  withLock,
 } from '@/lib/storage';
-import { drivingTips } from '@/lib/tips';
 import { nextToastId } from '@/lib/toast';
 import type { AnswerOption, ExamSession, Question } from '@/types/exam';
 
-type LoadState = 'loading' | 'ready' | 'empty' | 'locked' | 'unsupported';
+type LoadState = 'loading' | 'ready' | 'empty' | 'locked';
 const SWIPE_INTERACTIVE_SELECTOR =
   'button, a, input, label, textarea, select, details, summary, [role="button"]';
+
+/** Builds a new attempt for a mode: a smart round for practice, a fresh draw for tests. */
+function createSessionForMode(modeId: string, questions: Question[]): ExamSession | null {
+  const mode = getExamMode(modeId);
+  const base = {
+    questions,
+    settings: readSettings(),
+    mode: mode.id,
+    autoAdvanceDurationMs: readAdvanceDuration() * 1000,
+  };
+  if (mode.id === 'retake') {
+    // Older builds stored a comma list for a retake; kept so an in-flight link still works.
+    const ids = localGet<string>(RETAKE_QUESTIONS_KEY, '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter((id) => getQuestionById(id));
+    clearLocalFlag(RETAKE_QUESTIONS_KEY);
+    if (!ids.length) return null;
+    return createExamSession({
+      ...base,
+      questionIds: ids,
+      source: 'missed',
+      title: 'Missed questions',
+    });
+  }
+  if (mode.smartRound) {
+    const pool = questions.filter(
+      (question) => mode.filter === 'all' || question.category === mode.filter,
+    );
+    const round = pickRound({ pool, progress: readProgress(), size: readRoundSize() });
+    return createExamSession({ ...base, questionIds: round.ids, pickReasons: round.reasons });
+  }
+  return createExamSession(base);
+}
 
 export function ExamClient({ questions }: { questions: Question[] }) {
   const searchParams = useSearchParams();
@@ -75,35 +109,13 @@ export function ExamClient({ questions }: { questions: Question[] }) {
           setLoadState('ready');
           return;
         }
-        const retakeIds =
-          mode.id === 'retake'
-            ? localGet<string>(RETAKE_QUESTIONS_KEY, '')
-                .split(',')
-                .map((id) => id.trim())
-                .filter(Boolean)
-            : [];
-        const retakeQuestions = retakeIds.flatMap((id) => {
-          const question = getQuestionById(id);
-          return question ? [question] : [];
-        });
-
-        if (mode.id === 'retake' && retakeQuestions.length === 0) {
+        const created = createSessionForMode(mode.id, questions);
+        if (!created) {
           setSession(null);
           setLoadState('empty');
           return;
         }
-
-        const created = createExamSession({
-          questions,
-          settings: readSettings(),
-          mode: mode.id,
-          ...(mode.id === 'retake' ? { questionIds: retakeIds, source: 'missed' as const } : {}),
-          autoAdvanceDurationMs: readAdvanceDuration() * 1000,
-        });
         saveSessionForMode(created);
-        if (mode.id === 'retake') {
-          clearLocalFlag(RETAKE_QUESTIONS_KEY);
-        }
         setSession(created);
         setLoadState('ready');
       } catch (err) {
@@ -115,82 +127,87 @@ export function ExamClient({ questions }: { questions: Question[] }) {
       }
     }
 
-    if (!navigator.locks) {
-      setLoadState('unsupported');
-      return;
+    // One open attempt per mode across tabs. Browsers without Web Locks still work;
+    // they just can't stop the same mode being opened twice.
+    if (!navigator.locks?.request) {
+      initialize();
+      return () => {
+        disposed = true;
+      };
     }
+    // Wait a moment for the lock rather than giving up at once: a remount of this same page
+    // (or a reload) can find it still held by the instance that is just letting go. Only a
+    // tab that keeps holding it past the wait is another open tab.
+    const waiting = new AbortController();
+    const giveUp = window.setTimeout(() => waiting.abort(), 1500);
     void navigator.locks
-      .request(`ns-exam-mode-${mode.id}`, { ifAvailable: true }, async (lock) => {
+      .request(`ns-exam-mode-${mode.id}`, { signal: waiting.signal }, async () => {
+        window.clearTimeout(giveUp);
         if (disposed) return;
-        if (!lock) {
-          setLoadState('locked');
-          return;
-        }
         await new Promise<void>((resolve) => {
           release = resolve;
           initialize();
         });
       })
-      .catch(() => {
-        if (!disposed) setLoadState('unsupported');
+      .catch((error: unknown) => {
+        window.clearTimeout(giveUp);
+        if (disposed) return;
+        if (error instanceof DOMException && error.name === 'AbortError') setLoadState('locked');
+        else initialize();
       });
     return () => {
       disposed = true;
+      window.clearTimeout(giveUp);
+      waiting.abort();
       release?.();
     };
   }, [mode.id, questions]);
 
   if (loadState === 'loading') {
-    return <LoadingTip />;
+    return (
+      <section className="exam-status" role="status">
+        <p>Getting your questions ready…</p>
+      </section>
+    );
   }
 
-  if (loadState === 'locked' || loadState === 'unsupported') {
+  if (loadState === 'locked') {
     return (
-      <section className="empty-exam">
-        <h1>
-          {loadState === 'locked'
-            ? 'This mode is already open in another tab.'
-            : 'This browser cannot safely coordinate saved exams.'}
-        </h1>
-        <p>
-          {loadState === 'locked'
-            ? 'Continue there, or close that tab and retry here.'
-            : 'Use a current browser over HTTPS to start an exam.'}
-        </p>
-        <Button onClick={() => window.location.reload()}>Retry</Button>
-        <ButtonLink href="/">Go home</ButtonLink>
+      <section className="exam-status">
+        <h1>This is already open in another tab</h1>
+        <p>Carry on there, or close that tab and try again here.</p>
+        <div className="exam-status__actions">
+          <Button onClick={() => window.location.reload()}>Try again</Button>
+          <ButtonLink href="/" tone="secondary">
+            Home
+          </ButtonLink>
+        </div>
       </section>
     );
   }
   if (!session || loadState === 'empty') {
     return (
-      <section className="empty-exam">
-        <Badge tone="warning">
-          {mode.id === 'retake' ? 'No missed questions' : 'No active session'}
-        </Badge>
-        <h1>
-          {mode.id === 'retake' ? 'No missed questions to retake.' : 'Start a fresh practice exam.'}
-        </h1>
+      <section className="exam-status">
+        <h1>{mode.id === 'retake' ? 'Nothing to practise here' : 'Something went wrong'}</h1>
         <p>
           {mode.id === 'retake'
-            ? 'There are no missed questions saved for a retake. Start a fresh full test when you are ready.'
-            : 'Settings are saved locally, and the exam will be stored in this tab until submitted.'}
+            ? 'That set of questions is no longer saved. Start a practice round instead.'
+            : 'This attempt could not be started. Check that this browser allows site storage, then try again.'}
         </p>
-        <div className="stats-row">
+        <div className="exam-status__actions">
           {mode.id === 'retake' ? (
-            <>
-              <ButtonLink href="/exam?mode=full-test" icon={<RotateCcw aria-hidden="true" />}>
-                Start fresh full test
-              </ButtonLink>
-              <ButtonLink href="/results" tone="ghost">
-                View results
-              </ButtonLink>
-            </>
+            <ButtonLink href="/exam?mode=assisted">Start mixed practice</ButtonLink>
           ) : (
-            <ButtonLink href={`/exam?mode=${mode.id}`} icon={<RotateCcw aria-hidden="true" />}>
-              Start exam
-            </ButtonLink>
+            <Button
+              onClick={() => window.location.reload()}
+              icon={<RotateCcw aria-hidden="true" />}
+            >
+              Try again
+            </Button>
           )}
+          <ButtonLink href="/" tone="secondary">
+            Home
+          </ButtonLink>
         </div>
       </section>
     );
@@ -213,17 +230,22 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
   );
   const currentQuestion = getCurrentQuestion(session, questionsById);
   const progress = useProgress(session);
+  // What the learner knew when this attempt opened (for "Missed 2 times before").
+  const priorProgress = useMemo<ProgressStore>(
+    () => readProgress(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a snapshot per attempt
+    [session.id],
+  );
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [exitModalOpen, setExitModalOpen] = useState(false);
   const [exitError, setExitError] = useState('');
   const [resultSaveError, setResultSaveError] = useState('');
-  const [explanationModalOpen, setExplanationModalOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [navigatorOpen, setNavigatorOpen] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const sectionBreakSeen = session.sectionBreakSeen === true;
   const submittingRef = useRef(false);
-  const [keyboardHintVisible, setKeyboardHintVisible] = useState(false);
   const [autoAdvanceActive, setAutoAdvanceActive] = useState(false);
   const [timerAnnouncement, setTimerAnnouncement] = useState('');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -234,46 +256,36 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
   const sessionRef = useRef(session);
   const remainingRef = useRef<number | null>(null);
   const currentQuestionRef = useRef(currentQuestion);
-  const overlayOpenRef = useRef({
-    submitModalOpen,
-    exitModalOpen,
-    explanationModalOpen,
-    shortcutsOpen,
-    navigatorOpen,
-  });
+  const overlayOpenRef = useRef(false);
   const dispatchRef = useRef(dispatch);
   const cancelAutoAdvanceRef = useRef<() => void>(() => undefined);
   const handleFlagRef = useRef<() => void>(() => undefined);
   const requestSubmitRef = useRef<() => void>(() => undefined);
-  const keyboardHintVisibleRef = useRef(false);
-  const dismissKeyboardHintRef = useRef<() => void>(() => undefined);
   const continueToSectionTwoRef = useRef(continueToSectionTwo);
   const showSectionBreakRef = useRef(false);
-  const questionNumber = session.currentIndex + 1;
-  const modeLabel = getExamMode(session.mode).label;
+  const modeLabel = sessionLabel(session);
+  const isFullTest = session.mode === 'full-test' && session.questionIds.length === 40;
+  const inPartTwo = isFullTest && session.currentIndex >= 20;
+  const questionNumber = isFullTest ? (session.currentIndex % 20) + 1 : session.currentIndex + 1;
+  const totalShown = isFullTest ? 20 : session.questionIds.length;
+  const answeredShown = isFullTest
+    ? session.questionIds
+        .slice(inPartTwo ? 20 : 0, inPartTwo ? 40 : 20)
+        .filter((id) => session.answers[id]).length
+    : progress.answered;
+  const part = isFullTest
+    ? inPartTwo
+      ? { name: 'Road signs', number: 2 }
+      : { name: 'Road rules', number: 1 }
+    : undefined;
   const isLastQuestion = session.currentIndex === session.questionIds.length - 1;
   const currentQuestionFlagged = session.flaggedIds.includes(currentQuestion.id);
-  const currentQuestionAnswered = session.answers[currentQuestion.id] !== undefined;
-  const explanationAvailable = Boolean(
-    currentQuestion.explanation && currentQuestionAnswered && session.phase === 'review',
-  );
-  const showSectionBreak =
-    session.mode === 'full-test' && session.currentIndex >= 20 && !sectionBreakSeen;
-  const tip = useMemo(
-    () => drivingTips[Math.floor(Math.random() * drivingTips.length)]!,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- stable for session lifetime
-    [session.id],
-  );
+  const showSectionBreak = isFullTest && session.currentIndex >= 20 && !sectionBreakSeen;
   const flaggedCount = session.flaggedIds.length;
   sessionRef.current = session;
   currentQuestionRef.current = currentQuestion;
-  overlayOpenRef.current = {
-    submitModalOpen,
-    exitModalOpen,
-    explanationModalOpen,
-    shortcutsOpen,
-    navigatorOpen,
-  };
+  overlayOpenRef.current =
+    submitModalOpen || exitModalOpen || shortcutsOpen || navigatorOpen || leaveConfirmOpen;
   dispatchRef.current = dispatch;
   continueToSectionTwoRef.current = continueToSectionTwo;
   showSectionBreakRef.current = showSectionBreak;
@@ -281,24 +293,15 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
     if (!showSectionBreak) {
       return null;
     }
-
     const sectionQuestionIds = session.questionIds.slice(0, 20);
     const sectionResults = getQuestionResults(
-      {
-        ...session,
-        questionIds: sectionQuestionIds,
-        answers: Object.fromEntries(
-          sectionQuestionIds.flatMap((questionId) => {
-            const answer = session.answers[questionId];
-            return answer ? [[questionId, answer]] : [];
-          }),
-        ),
-      },
+      { ...session, questionIds: sectionQuestionIds },
       questionsById,
     );
-    const correct = sectionResults.filter((result) => result.isCorrect).length;
-
-    return { correct, total: sectionResults.length };
+    return {
+      correct: sectionResults.filter((result) => result.isCorrect).length,
+      total: sectionResults.length,
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- memo reads session via spread; key deps are questionIds and answers
   }, [questionsById, showSectionBreak, session.questionIds, session.answers]);
 
@@ -313,14 +316,7 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
   });
 
   const addToast = useCallback((message: string, type: ToastType = 'info'): void => {
-    setToasts((current) => [
-      ...current,
-      {
-        id: nextToastId(),
-        message,
-        type,
-      },
-    ]);
+    setToasts((current) => [...current.slice(-2), { id: nextToastId(), message, type }]);
   }, []);
 
   const cancelAutoAdvance = useCallback((): void => {
@@ -337,35 +333,43 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
     async (expired = false): Promise<void> => {
       if (sessionRef.current.phase === 'complete' || submittingRef.current) return;
       submittingRef.current = true;
+      setSubmitting(true);
 
       const completed = completeSession(sessionRef.current);
       const historyEntry = toHistoryEntry(completed, questionsById);
 
       cancelAutoAdvance();
       try {
-        const saved = await navigator.locks.request(
+        const saved = await withLock(
           'ns-exam-history',
           () => saveCompletedSession(completed) && saveHistory(historyEntry),
         );
         if (!saved) throw new Error('Result storage unavailable');
+        // Practice memory and Review are extras: a failure here never loses the result.
+        try {
+          await withLock('nsLearner.progress', () => recordCompletedSession(completed));
+        } catch {
+          // The next visit imports the attempt from history.
+        }
         try {
           await updateReview((store) => collectMistakes(store, [completed]));
         } catch {
           // Results retries the history import and shows a recoverable Review warning.
         }
-        clearSessionForMode(session.mode);
+        clearSessionForMode(completed.mode);
         dispatch({ type: 'submit', now: completed.completedAt ?? Date.now() });
         router.push(
           `/results?historyId=${encodeURIComponent(completed.id)}${expired ? '&expired=1' : ''}`,
         );
       } catch {
         submittingRef.current = false;
+        setSubmitting(false);
         setResultSaveError(
-          'Could not finish saving your result. Keep this tab open, check browser storage, then retry.',
+          'Your result could not be saved. Keep this tab open, free some browser storage, then try again.',
         );
       }
     },
-    [cancelAutoAdvance, dispatch, questionsById, router, session],
+    [cancelAutoAdvance, dispatch, questionsById, router],
   );
   const handleTimerExpire = useCallback(() => {
     if (submittingRef.current) return;
@@ -376,29 +380,21 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
     ) {
       cancelAutoAdvance();
       dispatch({ type: 'go-to', index: 20 });
-      addToast('Road rules time is up. The road signs section has started.', 'warning');
+      addToast('Time is up for road rules. Part 2, road signs, has started.', 'warning');
       return;
     }
     setTimerAnnouncement("Time's up");
-    addToast("Time's up. Saving your result.", 'warning');
-    submitExam(true);
+    addToast("Time's up. Saving your result…", 'warning');
+    void submitExam(true);
   }, [addToast, cancelAutoAdvance, dispatch, submitExam]);
   const remaining = useTimer(session.expiresAt, handleTimerExpire);
   remainingRef.current = remaining;
   useEffect(() => {
-    if (
-      submitModalOpen ||
-      exitModalOpen ||
-      explanationModalOpen ||
-      shortcutsOpen ||
-      navigatorOpen ||
-      leaveConfirmOpen
-    )
+    if (submitModalOpen || exitModalOpen || shortcutsOpen || navigatorOpen || leaveConfirmOpen)
       cancelAutoAdvance();
   }, [
     submitModalOpen,
     exitModalOpen,
-    explanationModalOpen,
     shortcutsOpen,
     navigatorOpen,
     leaveConfirmOpen,
@@ -408,8 +404,10 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
   const handleFlag = useCallback((): void => {
     const flagged = session.flaggedIds.includes(currentQuestion.id);
     dispatch({ type: 'toggle-flag', questionId: currentQuestion.id });
-    addToast(flagged ? 'Flag removed' : 'Answer flagged', flagged ? 'info' : 'warning');
-  }, [addToast, currentQuestion.id, dispatch, session.flaggedIds]);
+    addToast(
+      flagged ? 'Flag removed.' : `Question ${questionNumber} flagged. Find it in All questions.`,
+    );
+  }, [addToast, currentQuestion.id, dispatch, questionNumber, session.flaggedIds]);
 
   const requestSubmit = useCallback((): void => {
     const unanswered = getUnansweredQuestionNumbers(session);
@@ -419,7 +417,7 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
       return;
     }
 
-    submitExam();
+    void submitExam();
   }, [session, submitExam]);
 
   const answer = useCallback(
@@ -433,11 +431,6 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
     cancelAutoAdvance();
     dispatch({ type: 'next' });
   }, [cancelAutoAdvance, dispatch]);
-
-  const handleOpenExplanation = useCallback((): void => {
-    cancelAutoAdvance();
-    setExplanationModalOpen(true);
-  }, [cancelAutoAdvance]);
 
   const handleToggleAutoAdvance = useCallback(
     (value: boolean): void => {
@@ -476,6 +469,8 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
     setNavigatorOpen(false);
   }, []);
 
+  const handleOpenShortcuts = useCallback((): void => setShortcutsOpen(true), []);
+
   const handleNavigatorSelect = useCallback(
     (index: number): void => {
       cancelAutoAdvance();
@@ -486,12 +481,6 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
   cancelAutoAdvanceRef.current = cancelAutoAdvance;
   handleFlagRef.current = handleFlag;
   requestSubmitRef.current = requestSubmit;
-  keyboardHintVisibleRef.current = keyboardHintVisible;
-  dismissKeyboardHintRef.current = dismissKeyboardHint;
-
-  useEffect(() => {
-    setKeyboardHintVisible(!readBooleanFlag(KEYBOARD_HINT_KEY));
-  }, []);
 
   useEffect(() => {
     document.documentElement.classList.add('exam-route-active');
@@ -507,10 +496,6 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
     announcedTimerMilestonesRef.current.clear();
     setTimerAnnouncement('');
   }, [session.id, session.expiresAt]);
-
-  useEffect(() => {
-    setExplanationModalOpen(false);
-  }, [currentQuestion.id]);
 
   useEffect(() => {
     if (remaining === null || remaining <= 0) {
@@ -602,7 +587,7 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
         return;
       }
 
-      // When the section break screen is visible, only allow Continue and Escape.
+      // When the section break screen is visible, only Continue works.
       if (showSectionBreakRef.current) {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
@@ -611,14 +596,7 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
         return;
       }
 
-      const overlays = overlayOpenRef.current;
-      if (
-        overlays.submitModalOpen ||
-        overlays.exitModalOpen ||
-        overlays.explanationModalOpen ||
-        overlays.shortcutsOpen ||
-        overlays.navigatorOpen
-      ) {
+      if (overlayOpenRef.current) {
         return;
       }
 
@@ -680,14 +658,6 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
         return;
       }
 
-      if (event.key === 'Escape') {
-        if (keyboardHintVisibleRef.current) {
-          event.preventDefault();
-          dismissKeyboardHintRef.current();
-        }
-        return;
-      }
-
       if (event.key === '?') {
         event.preventDefault();
         setShortcutsOpen(true);
@@ -711,7 +681,7 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
 
   function confirmSubmit(): void {
     setSubmitModalOpen(false);
-    submitExam();
+    void submitExam();
   }
 
   function exitExam(saveProgress: boolean): void {
@@ -731,20 +701,15 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
     } catch {
       submittingRef.current = false;
       setExitError(
-        'Could not ' +
-          (saveProgress ? 'save your progress' : 'discard this attempt') +
-          '. Keep this tab open and try again.',
+        saveProgress
+          ? 'Your progress could not be saved. Keep this tab open and try again.'
+          : 'This attempt could not be removed. Keep this tab open and try again.',
       );
     }
   }
 
   function continueToSectionTwo(): void {
     dispatch({ type: 'dismiss-section-break' });
-  }
-
-  function dismissKeyboardHint(): void {
-    saveBooleanFlag(KEYBOARD_HINT_KEY, true);
-    setKeyboardHintVisible(false);
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLElement>): void {
@@ -804,6 +769,10 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
     () => (submitModalOpen ? getUnansweredQuestionNumbers(session) : []),
     [submitModalOpen, session],
   );
+  const partOneUnanswered = session.questionIds
+    .slice(0, 20)
+    .filter((id) => !session.answers[id]).length;
+  const timed = session.expiresAt !== null;
 
   return (
     <section
@@ -814,134 +783,146 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
       onPointerUp={handlePointerUp}
     >
       <ExamTopBar
+        answered={answeredShown}
         flaggedCount={flaggedCount}
         modeLabel={modeLabel}
         onExit={handleOpenExitModal}
         onOpenNavigator={handleOpenNavigator}
+        part={part}
         questionNumber={questionNumber}
         remaining={remaining}
-        totalQuestions={session.questionIds.length}
+        totalQuestions={totalShown}
       />
 
       <div className="exam-main">
         {resultSaveError ? (
-          <div role="alert">
+          <div className="exam-alert" role="alert">
             <p>{resultSaveError}</p>
             <Button onClick={() => void submitExam(remaining !== null && remaining <= 0)}>
-              Retry saving result
+              Try saving again
             </Button>
           </div>
         ) : null}
         {saveFailed ? (
-          <p role="alert">
-            Progress could not be saved. Keep this tab open and free browser storage before leaving.
+          <p className="exam-alert" role="alert">
+            Your answers aren&apos;t being saved in this browser. Keep this tab open until you
+            finish.
           </p>
         ) : null}
         {showSectionBreak ? (
           <section className="section-break" role="status">
-            <Badge tone="success">Section 1 complete</Badge>
-            <h1>Section 1 complete</h1>
+            <p className="section-break__eyebrow">Part 1 done</p>
+            <h1>
+              Road rules: {sectionOneScore?.correct ?? 0} of {sectionOneScore?.total ?? 20}
+            </h1>
             <p>
-              Section 1: {sectionOneScore?.correct ?? 0} / {sectionOneScore?.total ?? 20} correct
+              {(sectionOneScore?.correct ?? 0) >= 16
+                ? 'That would pass this part (16 needed).'
+                : 'This part needs 16 to pass. Keep going; the signs part is marked separately.'}
             </p>
-            <p>
-              Road signs has 30 minutes. Its timer is running. Road rules answers are now locked.
-            </p>
-            <Button onClick={continueToSectionTwo}>Continue to Section 2 →</Button>
+            <p>Part 2 has 20 road sign questions. Its 30-minute timer has started.</p>
+            <Button size="lg" onClick={continueToSectionTwo}>
+              Start road signs
+            </Button>
           </section>
         ) : (
           <ExamCard
-            onSaveReview={cancelAutoAdvance}
             locked={remaining !== null && remaining <= 0}
             instantFeedback={session.instantFeedback}
             onAnswer={answer}
+            priorStat={priorProgress.questions[currentQuestion.id]}
             question={currentQuestion}
-            questionIndex={session.currentIndex}
             session={session}
-            totalQuestions={session.questionIds.length}
           />
         )}
       </div>
 
-      <ExamActionBar
-        autoAdvance={session.autoAdvance}
-        autoAdvanceActive={autoAdvanceActive}
-        autoAdvanceDurationMs={session.autoAdvanceDurationMs}
-        explanationAvailable={explanationAvailable}
-        flagged={currentQuestionFlagged}
-        instantFeedback={session.instantFeedback}
-        isLast={isLastQuestion}
-        onOpenExplanation={handleOpenExplanation}
-        onOpenSettings={cancelAutoAdvance}
-        onFlag={handleActionFlag}
-        onNext={handleNext}
-        onSubmit={requestSubmit}
-        onToggleAutoAdvance={handleToggleAutoAdvance}
-        onToggleInstantFeedback={handleToggleInstantFeedback}
-      />
+      {showSectionBreak ? null : (
+        <ExamActionBar
+          autoAdvance={session.autoAdvance}
+          autoAdvanceActive={autoAdvanceActive}
+          autoAdvanceDurationMs={session.autoAdvanceDurationMs}
+          flagged={currentQuestionFlagged}
+          instantFeedback={session.instantFeedback}
+          isLast={isLastQuestion}
+          questionId={currentQuestion.id}
+          onOpenSettings={cancelAutoAdvance}
+          onOpenShortcuts={handleOpenShortcuts}
+          onFlag={handleActionFlag}
+          onNext={handleNext}
+          onSaveReview={cancelAutoAdvance}
+          onSubmit={requestSubmit}
+          onToggleAutoAdvance={handleToggleAutoAdvance}
+          onToggleInstantFeedback={handleToggleInstantFeedback}
+        />
+      )}
 
       <NavigatorDrawer
         modeLabel={modeLabel}
         onClose={handleCloseNavigator}
         onRequestExit={handleOpenExitModal}
+        onRequestSubmit={() => {
+          setNavigatorOpen(false);
+          requestSubmit();
+        }}
         onSelect={handleNavigatorSelect}
         open={navigatorOpen}
         progress={progress}
         questionsById={questionsById}
         session={session}
-        tip={tip}
       />
-
-      {keyboardHintVisible ? (
-        <div className="keyboard-hint" role="region" aria-label="Keyboard shortcuts hint">
-          <Keyboard aria-hidden="true" />
-          <span>Keyboard shortcuts available - press ? to see them.</span>
-          <button onClick={dismissKeyboardHint} type="button">
-            Got it
-          </button>
-        </div>
-      ) : null}
 
       <div className="sr-only" aria-live="polite">
         {timerAnnouncement}
       </div>
 
       {submitModalOpen ? (
-        <Modal title="Submit practice exam?" onClose={() => setSubmitModalOpen(false)}>
-          <div className="submit-warning">
-            <AlertTriangle aria-hidden="true" />
+        <Modal title="Finish now?" onClose={() => setSubmitModalOpen(false)}>
+          <div className="modal__body">
             <p>
-              You have {unansweredNumbers.length} unanswered and {flaggedCount} flagged questions.
-              Submit anyway?
+              {[
+                unansweredNumbers.length
+                  ? `${unansweredNumbers.length} ${unansweredNumbers.length === 1 ? 'question is' : 'questions are'} unanswered and will be marked wrong.`
+                  : '',
+                flaggedCount
+                  ? `${flaggedCount} ${flaggedCount === 1 ? 'question is' : 'questions are'} flagged.`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
             </p>
-          </div>
-          <div className="unanswered-list" aria-label="Unanswered questions">
-            {unansweredNumbers.map((number) => (
-              <span key={number}>Question {number}</span>
-            ))}
+            {unansweredNumbers.length ? (
+              <p className="modal__muted">
+                Unanswered: {unansweredNumbers.slice(0, 12).join(', ')}
+                {unansweredNumbers.length > 12 ? '…' : ''}
+              </p>
+            ) : null}
           </div>
           <footer className="modal__footer">
             <Button tone="secondary" onClick={() => setSubmitModalOpen(false)}>
-              Keep working
+              Keep going
             </Button>
-            <Button onClick={confirmSubmit}>Submit anyway</Button>
+            <Button onClick={confirmSubmit} disabled={submitting}>
+              Finish
+            </Button>
           </footer>
         </Modal>
       ) : null}
 
       {state.pendingSectionIndex !== undefined ? (
         <Modal title="Start road signs?" onClose={() => dispatch({ type: 'cancel-section' })}>
-          <div className="submit-warning">
-            <AlertTriangle aria-hidden="true" />
+          <div className="modal__body">
             <p>
-              Starting road signs locks your road rules answers. You have{' '}
-              {session.questionIds.slice(0, 20).filter((id) => !session.answers[id]).length}{' '}
-              unanswered road rules questions. The next section has 30 minutes.
+              Once you start part 2 you can&apos;t go back to road rules.
+              {partOneUnanswered
+                ? ` ${partOneUnanswered} road rules ${partOneUnanswered === 1 ? 'question is' : 'questions are'} unanswered.`
+                : ''}{' '}
+              Part 2 has its own 30 minutes.
             </p>
           </div>
           <footer className="modal__footer">
             <Button tone="secondary" onClick={() => dispatch({ type: 'cancel-section' })}>
-              Keep reviewing
+              Stay on road rules
             </Button>
             <Button
               onClick={() => {
@@ -956,97 +937,50 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
       ) : null}
 
       {exitModalOpen ? (
-        <Modal title="Exit exam?" onClose={() => setExitModalOpen(false)}>
-          <div className="submit-warning">
-            <AlertTriangle aria-hidden="true" />
+        <Modal title="Leave this attempt?" onClose={() => setExitModalOpen(false)}>
+          <div className="modal__body">
             <p>
-              Save your answers to resume later. Exiting without saving discards this attempt.
-              {session.expiresAt !== null
-                ? ' The timed test clock keeps running while you are away.'
-                : ''}
+              Save it to pick up where you left off from the home page.
+              {timed ? ' The timer keeps running while you are away, as in the real test.' : ''}
             </p>
-          </div>
-          {exitError ? <p role="alert">{exitError}</p> : null}
-          <footer className="modal__footer exit-actions">
-            <Button onClick={() => exitExam(true)}>Save progress &amp; exit</Button>
-            <Button tone="secondary" onClick={() => setExitModalOpen(false)}>
-              Keep practicing
-            </Button>
-            <Button tone="danger" onClick={() => exitExam(false)}>
-              Exit without saving
-            </Button>
-          </footer>
-        </Modal>
-      ) : null}
-
-      {explanationModalOpen && explanationAvailable ? (
-        <Modal title="Explanation" onClose={() => setExplanationModalOpen(false)}>
-          <div className="explanation-modal__body">
-            <p>{currentQuestion.explanation}</p>
-            {currentQuestion.handbookSection ? (
-              <small>{currentQuestion.handbookSection}</small>
+            {exitError ? (
+              <p className="modal__error" role="alert">
+                {exitError}
+              </p>
             ) : null}
           </div>
-          <footer className="modal__footer">
-            <Button onClick={() => setExplanationModalOpen(false)}>Close</Button>
+          <footer className="modal__footer modal__footer--stacked">
+            <Button onClick={() => exitExam(true)}>Save and leave</Button>
+            <Button tone="secondary" onClick={() => setExitModalOpen(false)}>
+              Keep going
+            </Button>
+            <Button tone="danger-quiet" onClick={() => exitExam(false)}>
+              Discard this attempt
+            </Button>
           </footer>
         </Modal>
       ) : null}
 
       {shortcutsOpen ? (
         <Modal title="Keyboard shortcuts" onClose={() => setShortcutsOpen(false)}>
-          <dl className="shortcut-list shortcut-list--in-modal">
-            <div>
-              <dt>1-4</dt>
-              <dd>Choose an answer</dd>
-            </div>
-            <div>
-              <dt>← / →</dt>
-              <dd>Previous or next question</dd>
-            </div>
-            <div>
-              <dt>N / P</dt>
-              <dd>Next or previous question</dd>
-            </div>
-            <div>
-              <dt>Enter / Space</dt>
-              <dd>Continue or submit</dd>
-            </div>
-            <div>
-              <dt>F</dt>
-              <dd>Flag the current question</dd>
-            </div>
-            <div>
-              <dt>Esc</dt>
-              <dd>Close panels and dialogs</dd>
-            </div>
-          </dl>
+          <div className="modal__body">
+            <ShortcutList />
+          </div>
         </Modal>
       ) : null}
 
       <ConfirmDialog
         open={leaveConfirmOpen}
-        title="Leave exam?"
-        description="Your current session is saved in this browser. Leave this page?"
+        title="Leave this attempt?"
+        description="Your answers are saved in this browser. You can pick up where you left off from the home page."
         confirmLabel="Leave"
         cancelLabel="Stay"
+        tone="primary"
         onCancel={() => setLeaveConfirmOpen(false)}
         onConfirm={continueBlockedNavigation}
       />
 
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
-    </section>
-  );
-}
-
-function LoadingTip() {
-  // Static export cannot know the URL's mode until hydration.
-  const tip = drivingTips[0]!;
-  return (
-    <section className="loading-state" role="status">
-      <Badge tone="brand">Loading</Badge>
-      <h1>Preparing your practice exam.</h1>
-      <p>Did you know? {tip}</p>
     </section>
   );
 }

@@ -23,14 +23,17 @@ export default defineConfig({
       testMatch: /touch-regressions\.spec\.ts/,
       use: { ...devices['Pixel 7'] },
     },
+    // Safari's engine, as on an iPhone, an iPad and a Mac.
     {
       name: 'webkit-touch',
-      testMatch: /touch-regressions\.spec\.ts/,
       use: { ...devices['iPhone 13'] },
     },
     {
+      name: 'webkit-ipad',
+      use: { ...devices['iPad Pro 11'] },
+    },
+    {
       name: 'webkit',
-      testMatch: /touch-regressions\.spec\.ts/,
       use: { ...devices['Desktop Safari'] },
     },
   ],

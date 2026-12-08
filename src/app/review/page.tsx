@@ -1,15 +1,20 @@
+import Link from 'next/link';
 import { PageWrapper } from '@/components/layout/PageWrapper';
-import { ReviewClient } from '@/components/review/ReviewClient';
+import { RedirectTo } from '@/components/layout/RedirectTo';
 
 export const metadata = {
-  title: 'Review — NS Learner Test Practice',
-  description: 'Revisit mistakes and questions you saved while practising.',
+  title: 'Your progress — NS Learner Test Practice',
+  robots: { index: false },
 };
 
+/** Review moved into Progress. Old bookmarks and installed apps land here and move on. */
 export default function ReviewPage() {
   return (
     <PageWrapper>
-      <ReviewClient />
+      <RedirectTo href="/progress/" />
+      <p className="page-status">
+        Review is now part of <Link href="/progress/">Your progress</Link>.
+      </p>
     </PageWrapper>
   );
 }

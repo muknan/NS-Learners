@@ -1,16 +1,16 @@
 'use client';
 
-import { Flag, LogOut, Menu, Moon, Sun } from 'lucide-react';
+import { Flag, LayoutGrid, X } from 'lucide-react';
 import { Timer } from '@/components/exam/Timer';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { useMounted } from '@/hooks/useMounted';
-import { useTheme } from '@/hooks/useTheme';
 
 interface ExamTopBarProps {
   modeLabel: string;
+  /** The full test names its part; the count below says which part it is. */
+  part?: { name: string; number: number } | undefined;
   questionNumber: number;
   totalQuestions: number;
+  answered: number;
   remaining: number | null;
   flaggedCount: number;
   onExit: () => void;
@@ -19,74 +19,67 @@ interface ExamTopBarProps {
 
 export function ExamTopBar({
   modeLabel,
+  part,
   questionNumber,
   totalQuestions,
+  answered,
   remaining,
   flaggedCount,
   onExit,
   onOpenNavigator,
 }: ExamTopBarProps) {
-  const { theme, setTheme } = useTheme();
-  const mounted = useMounted();
-
+  const progress = totalQuestions ? Math.round((answered / totalQuestions) * 100) : 0;
   return (
     <header className="exam-top-bar" data-testid="exam-top-bar">
       <Button
         aria-label="Exit"
         className="exam-top-bar__exit"
         tone="ghost"
-        size="sm"
-        icon={<LogOut aria-hidden="true" />}
+        size="icon"
+        icon={<X aria-hidden="true" />}
         onClick={onExit}
-      >
-        Exit
-      </Button>
+      />
 
-      <strong
-        className="exam-top-bar__title"
-        aria-label={`${modeLabel}, question ${questionNumber} of ${totalQuestions}`}
-      >
-        <span className="exam-top-bar__mode-label">{modeLabel} · </span>Q {questionNumber}/
-        {totalQuestions}
-      </strong>
-
-      <div className="exam-top-bar__metrics">
-        <Timer remaining={remaining} />
-        <Badge tone={flaggedCount ? 'warning' : 'neutral'}>
-          <Flag aria-hidden="true" />
-          <span className="exam-top-bar__flag-label">{flaggedCount}</span>
-        </Badge>
+      <div className="exam-top-bar__title">
+        <strong className="exam-top-bar__mode">{part?.name ?? modeLabel}</strong>
+        <span
+          className="exam-top-bar__count"
+          aria-label={`${part ? `Part ${part.number}, ` : ''}Question ${questionNumber} of ${totalQuestions}`}
+        >
+          {part ? `Part ${part.number} · ` : ''}
+          {questionNumber} of {totalQuestions}
+        </span>
       </div>
 
-      <Button
-        aria-label="Open question navigator"
-        className="exam-top-bar__icon-button"
-        tone="ghost"
-        size="icon"
-        icon={<Menu aria-hidden="true" />}
-        onClick={onOpenNavigator}
-      />
+      <div className="exam-top-bar__tools">
+        {remaining !== null ? <Timer remaining={remaining} /> : null}
+        <Button
+          aria-label={flaggedCount ? `All questions, ${flaggedCount} flagged` : 'All questions'}
+          className="exam-top-bar__grid"
+          tone="ghost"
+          size="sm"
+          icon={<LayoutGrid aria-hidden="true" />}
+          onClick={onOpenNavigator}
+        >
+          {flaggedCount ? (
+            <span className="exam-top-bar__flags">
+              <Flag aria-hidden="true" />
+              {flaggedCount}
+            </span>
+          ) : null}
+        </Button>
+      </div>
 
-      <Button
-        aria-label={
-          mounted ? `Switch to ${theme === 'dark' ? 'light' : 'dark'} mode` : 'Toggle color theme'
-        }
-        className="exam-top-bar__icon-button"
-        tone="ghost"
-        size="icon"
-        icon={
-          mounted ? (
-            theme === 'dark' ? (
-              <Sun aria-hidden="true" />
-            ) : (
-              <Moon aria-hidden="true" />
-            )
-          ) : (
-            <span className="icon-placeholder" aria-hidden="true" />
-          )
-        }
-        onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-      />
+      <div
+        className="exam-top-bar__progress"
+        role="progressbar"
+        aria-label="Answered"
+        aria-valuemin={0}
+        aria-valuemax={totalQuestions}
+        aria-valuenow={answered}
+      >
+        <span style={{ width: `${progress}%` }} />
+      </div>
     </header>
   );
 }

@@ -1,7 +1,6 @@
 import nextDynamic from 'next/dynamic';
 import { Suspense } from 'react';
 import { PageWrapper } from '@/components/layout/PageWrapper';
-import { Badge } from '@/components/ui/Badge';
 import { questions } from '@/lib/questions';
 
 export const metadata = {
@@ -19,7 +18,13 @@ const ResultsClient = nextDynamic(() =>
 export default function ResultsPage() {
   return (
     <PageWrapper>
-      <Suspense fallback={<Badge tone="brand">Loading results</Badge>}>
+      <Suspense
+        fallback={
+          <p className="page-status" role="status">
+            Loading your results…
+          </p>
+        }
+      >
         <ResultsClient questions={questions} />
       </Suspense>
     </PageWrapper>

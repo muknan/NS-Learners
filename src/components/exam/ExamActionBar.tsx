@@ -1,7 +1,8 @@
 'use client';
 
-import { ArrowRight, Flag, Info, Send, Settings2 } from 'lucide-react';
+import { ArrowRight, Flag, Keyboard, Send, SlidersHorizontal } from 'lucide-react';
 import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { SaveReviewButton } from '@/components/review/SaveReviewButton';
 import { Button } from '@/components/ui/Button';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 
@@ -9,14 +10,15 @@ interface ExamActionBarProps {
   autoAdvanceActive: boolean;
   autoAdvanceDurationMs: number;
   autoAdvance: boolean;
-  explanationAvailable: boolean;
   flagged: boolean;
   instantFeedback: boolean;
   isLast: boolean;
-  onOpenExplanation: () => void;
+  questionId: string;
   onOpenSettings: () => void;
+  onOpenShortcuts: () => void;
   onFlag: () => void;
   onNext: () => void;
+  onSaveReview: () => void;
   onSubmit: () => void;
   onToggleAutoAdvance: (value: boolean) => void;
   onToggleInstantFeedback: (value: boolean) => void;
@@ -26,32 +28,39 @@ export const ExamActionBar = memo(function ExamActionBar({
   autoAdvanceActive,
   autoAdvanceDurationMs,
   autoAdvance,
-  explanationAvailable,
   flagged,
   instantFeedback,
   isLast,
-  onOpenExplanation,
+  questionId,
   onOpenSettings,
+  onOpenShortcuts,
   onFlag,
   onNext,
+  onSaveReview,
   onSubmit,
   onToggleAutoAdvance,
   onToggleInstantFeedback,
 }: ExamActionBarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
-  const toggleHint = getToggleHint(instantFeedback, autoAdvance, autoAdvanceDurationMs);
+  const toggleHint = instantFeedback
+    ? 'The answer and why show after each question.'
+    : autoAdvance
+      ? `Moves on ${autoAdvanceDurationMs / 1000}s after you answer.`
+      : 'Answers are marked at the end.';
 
   useEffect(() => {
     if (!settingsOpen) {
       return undefined;
     }
 
-    popoverRef.current?.querySelector<HTMLElement>('[role="switch"]')?.focus();
+    // The panel takes focus itself, not its first switch: Safari rings that switch even after a
+    // tap. Tab moves into the switches.
+    popoverRef.current?.querySelector<HTMLElement>('.exam-action-popover')?.focus();
     function handleKeyDown(event: KeyboardEvent): void {
       if (event.key === 'Escape') {
         event.preventDefault();
-        popoverRef.current?.querySelector<HTMLElement>('[aria-label="Exam settings"]')?.focus();
+        popoverRef.current?.querySelector<HTMLElement>('[aria-label="Question settings"]')?.focus();
         setSettingsOpen(false);
       }
     }
@@ -71,92 +80,74 @@ export const ExamActionBar = memo(function ExamActionBar({
     };
   }, [settingsOpen]);
 
-  const toggles = (suffix: string) => (
-    <div className="exam-action-bar__toggles">
-      <ToggleSwitch
-        id={`instant-feedback-toggle-${suffix}`}
-        label="Instant feedback"
-        checked={instantFeedback}
-        onChange={onToggleInstantFeedback}
-      />
-      <ToggleSwitch
-        id={`auto-advance-toggle-${suffix}`}
-        label="Auto-advance"
-        checked={autoAdvance}
-        onChange={onToggleAutoAdvance}
-      />
-    </div>
-  );
-
   return (
     <footer className="exam-action-bar" data-testid="exam-action-bar">
-      <div className="exam-action-bar__settings">
-        <div className="exam-action-bar__inline-settings">
-          {toggles('inline')}
-          {toggleHint ? <p className="exam-action-bar__hint">{toggleHint}</p> : null}
-        </div>
-
-        <div
-          className="exam-action-bar__compact-settings"
-          ref={popoverRef}
-          onBlur={(event) => {
-            // WebKit taps can blur to null before click; outside pointers are handled separately.
-            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node))
-              setSettingsOpen(false);
+      <div
+        className="exam-action-bar__settings"
+        ref={popoverRef}
+        onBlur={(event) => {
+          // WebKit taps can blur to null before click; outside pointers are handled separately.
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node))
+            setSettingsOpen(false);
+        }}
+      >
+        <Button
+          aria-expanded={settingsOpen}
+          aria-label="Question settings"
+          tone="ghost"
+          size="icon"
+          icon={<SlidersHorizontal aria-hidden="true" />}
+          onClick={() => {
+            onOpenSettings();
+            setSettingsOpen((open) => !open);
           }}
-        >
-          <Button
-            aria-expanded={settingsOpen}
-            aria-label="Exam settings"
-            tone="ghost"
-            size="icon"
-            icon={<Settings2 aria-hidden="true" />}
-            onClick={() => {
-              onOpenSettings();
-              setSettingsOpen((open) => !open);
-            }}
-          />
-          {settingsOpen ? (
-            <div className="exam-action-popover" role="dialog" aria-label="Exam settings">
-              {toggles('compact')}
-              {toggleHint ? <p className="exam-action-bar__hint">{toggleHint}</p> : null}
-              <Button
-                aria-label="Close exam settings"
-                size="sm"
-                tone="ghost"
-                onClick={() => {
-                  popoverRef.current
-                    ?.querySelector<HTMLElement>('[aria-label="Exam settings"]')
-                    ?.focus();
-                  setSettingsOpen(false);
-                }}
-              >
-                Close
-              </Button>
-            </div>
-          ) : null}
-        </div>
+        />
+        {settingsOpen ? (
+          <div
+            className="exam-action-popover"
+            role="dialog"
+            aria-label="Question settings"
+            tabIndex={-1}
+          >
+            <ToggleSwitch
+              id="instant-feedback-toggle"
+              label="Show answers as I go"
+              checked={instantFeedback}
+              onChange={onToggleInstantFeedback}
+            />
+            <ToggleSwitch
+              id="auto-advance-toggle"
+              label="Move on after answering"
+              checked={autoAdvance}
+              disabled={instantFeedback}
+              onChange={onToggleAutoAdvance}
+            />
+            <p className="exam-action-popover__hint">{toggleHint}</p>
+            <button
+              className="exam-action-popover__link exam-action-popover__keys"
+              onClick={() => {
+                setSettingsOpen(false);
+                onOpenShortcuts();
+              }}
+              type="button"
+            >
+              <Keyboard aria-hidden="true" /> Keyboard shortcuts
+            </button>
+          </div>
+        ) : null}
       </div>
 
       <div className="exam-action-bar__primary">
-        {explanationAvailable ? (
-          <Button
-            className="exam-action-bar__explanation"
-            icon={<Info aria-hidden="true" />}
-            onClick={onOpenExplanation}
-            tone="secondary"
-          >
-            Explanation
-          </Button>
-        ) : null}
+        <SaveReviewButton questionId={questionId} onSave={onSaveReview} />
         <Button
           aria-pressed={flagged}
-          className="exam-action-bar__flag"
+          aria-label={flagged ? 'Flagged' : 'Flag for later'}
+          className={flagged ? 'exam-action-bar__flag is-on' : 'exam-action-bar__flag'}
           icon={<Flag aria-hidden="true" />}
           onClick={onFlag}
-          tone={flagged ? 'secondary' : 'ghost'}
+          tone="ghost"
         >
-          {flagged ? 'Flagged' : 'Flag'}
+          <span className="exam-action-bar__label">{flagged ? 'Flagged' : 'Flag'}</span>
         </Button>
         {isLast ? (
           <Button
@@ -164,7 +155,7 @@ export const ExamActionBar = memo(function ExamActionBar({
             icon={<Send aria-hidden="true" />}
             onClick={onSubmit}
           >
-            Submit
+            Finish
           </Button>
         ) : (
           <Button
@@ -187,19 +178,3 @@ export const ExamActionBar = memo(function ExamActionBar({
     </footer>
   );
 });
-
-function getToggleHint(
-  instantFeedback: boolean,
-  autoAdvance: boolean,
-  autoAdvanceDurationMs: number,
-): string {
-  if (autoAdvance) {
-    return `Auto-advancing in ${autoAdvanceDurationMs / 1000}s after each answer`;
-  }
-
-  if (instantFeedback) {
-    return 'Tap Next to continue after each answer';
-  }
-
-  return '';
-}

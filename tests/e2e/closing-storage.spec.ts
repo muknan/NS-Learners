@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import bank from '../../src/data/questions.json' with { type: 'json' };
 
 for (const failure of ['blocked', 'malformed']) {
-  test(`a ${failure} Review store does not prevent opening a saved result`, async ({ page }) => {
+  test(`a ${failure} mistakes store does not prevent opening a saved result`, async ({ page }) => {
     await page.goto('/exam/?mode=rules-drill');
     await expect(page.getByTestId('exam-shell')).toBeVisible();
     await page.evaluate((bank) => {
@@ -15,7 +15,9 @@ for (const failure of ['blocked', 'malformed']) {
       localStorage.setItem('ns-exam-session-rules-drill', JSON.stringify(session));
     }, bank);
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeVisible();
+    await expect(
+      page.getByTestId('exam-action-bar').getByRole('button', { name: 'Finish', exact: true }),
+    ).toBeVisible();
     await page.evaluate((failure) => {
       if (failure === 'malformed') {
         localStorage.setItem('nsLearner.review', 'unreadable');
@@ -30,18 +32,21 @@ for (const failure of ['blocked', 'malformed']) {
         original.call(this, key, value);
       };
     }, failure);
-    await page.getByRole('button', { name: 'Submit', exact: true }).click();
+    await page
+      .getByTestId('exam-action-bar')
+      .getByRole('button', { name: 'Finish', exact: true })
+      .click();
     await expect(page).toHaveURL(/results/, { timeout: 3000 });
-    const warning = page.getByText('Your result is saved, but Review could not be updated.');
+    const warning = page.getByText(
+      "Your result is saved, but your list of questions to fix couldn't be updated.",
+    );
     await expect(warning).toBeVisible();
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 800 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width,
       );
-      const box = await page
-        .getByRole('button', { name: 'Retry Review update', exact: true })
-        .boundingBox();
+      const box = await page.getByRole('button', { name: 'Try again', exact: true }).boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(width);
@@ -69,7 +74,7 @@ for (const failure of ['blocked', 'malformed']) {
       await page.evaluate(() =>
         (window as typeof window & { restoreReviewWrites?: () => void }).restoreReviewWrites?.(),
       );
-      await page.getByRole('button', { name: 'Retry Review update', exact: true }).click();
+      await page.getByRole('button', { name: 'Try again', exact: true }).click();
       await expect(warning).toHaveCount(0);
       expect(
         await page.evaluate(() =>

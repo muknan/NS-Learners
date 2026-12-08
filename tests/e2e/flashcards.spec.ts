@@ -1,88 +1,55 @@
 import { expect, test } from '@playwright/test';
 
-test('flashcards are reachable and support button and keyboard navigation', async ({ page }) => {
+test('a flashcard session asks from memory, brings a missed card back, and remembers progress', async ({
+  page,
+}) => {
   await page.goto('/');
-  await page.getByRole('link', { name: 'Flashcards' }).click();
-
-  await expect(page).toHaveURL(/\/flashcards/);
-  await expect(page.getByText(/Card 1 of \d+/)).toBeVisible();
-
-  const firstTitle = await page.getByRole('heading', { level: 1 }).textContent();
-
+  // "Flashcards" in the desktop nav, "Cards" in the phone tab bar.
   await page
-    .locator('.flashcard-actions')
-    .getByRole('button', { name: /^next flashcard$/i })
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: /^(Flashcards|Cards)$/ })
+    .filter({ visible: true })
     .click();
-  await expect(page.getByText(/Card 2 of \d+/)).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(firstTitle ?? '');
+  await expect(page).toHaveURL(/\/flashcards/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Flashcards' })).toBeVisible();
 
-  await page.keyboard.press('ArrowLeft');
-  await expect(page.getByText(/Card 1 of \d+/)).toBeVisible();
+  await page.getByLabel(/Road signs/).check();
+  await page.getByRole('button', { name: 'Study 20 cards' }).click();
+  await expect(page.getByText('1 of 20', { exact: true })).toBeVisible();
+  await expect(page.getByText('Answer in your head, then turn the card.')).toBeVisible();
 
-  await page.keyboard.press('s');
-  await expect(page.getByText(/Card 1 of \d+/)).toBeVisible();
+  await page.getByRole('button', { name: 'Turn card' }).click();
+  await page.getByRole('button', { name: 'Not yet' }).click();
+  // The missed card goes back into this session.
+  await expect(page.getByText('2 of 21', { exact: true })).toBeVisible();
+
+  // Keyboard: Space turns, the right arrow says "Got it".
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Got it' })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByText('3 of 21', { exact: true })).toBeVisible();
+
+  const saved = await page.evaluate(() => localStorage.getItem('nsLearner.cards.v1'));
+  expect(saved).not.toBeNull();
+  expect(Object.keys(JSON.parse(saved!).cards)).toHaveLength(2);
+
+  await page.reload();
+  await page.getByLabel(/Road signs/).check();
+  await expect(page.locator('.deck.is-selected .deck__meta')).toContainText('78 new');
 });
 
-test('blocks browser back navigation on first visit (phase 1)', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  // Clear all history / storage to simulate a completely fresh session.
+test('leaving flashcards is never blocked', async ({ page }) => {
   await page.goto('/');
-  await page.evaluate(() => {
-    window.localStorage.clear();
-    window.sessionStorage.clear();
-    // Remove any previously-pushed guard entries by replacing history.
-    window.history.replaceState({}, '', '/');
-  });
-
-  // Nav text links are hidden below 520px; navigate directly.
-  await page.goto('/flashcards');
-  await expect(page).toHaveURL(/\/flashcards/);
-
-  // Give the guard a moment to arm (effect runs after React commit).
-  await page.waitForTimeout(300);
-  await page.evaluate(() => window.history.back());
-
-  const dialog = page.getByRole('dialog', { name: 'Leave flashcards?' });
-  await page.waitForTimeout(150);
-  await expect(dialog).toBeVisible();
-  await expect(page).toHaveURL(/\/flashcards/);
-
-  await dialog.getByRole('button', { name: 'Stay' }).click();
-  await expect(dialog).toBeHidden();
-  await expect(page).toHaveURL(/\/flashcards/);
+  await page.goto('/flashcards/');
+  await page.getByRole('button', { name: /^Study/ }).click();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('blocks browser back navigation on repeat visit (phase 2)', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
-
-  // Nav text links are hidden below 520px; navigate directly.
-  await page.goto('/flashcards');
-  await expect(page).toHaveURL(/\/flashcards/);
-
-  await page.waitForTimeout(300);
-  await page.evaluate(() => window.history.back());
-
-  const dialog = page.getByRole('dialog', { name: 'Leave flashcards?' });
-  await page.waitForTimeout(150);
-  await expect(dialog).toBeVisible();
-
-  // Confirm leave, go back to home, then re-enter flashcards.
-  await dialog.getByRole('button', { name: 'Leave' }).click();
-  await page.waitForURL(/\//, { timeout: 5000 });
-
-  await page.goto('/flashcards');
-  await expect(page).toHaveURL(/\/flashcards/);
-
-  await page.waitForTimeout(300);
-  await page.evaluate(() => window.history.back());
-
-  const dialog2 = page.getByRole('dialog', { name: 'Leave flashcards?' });
-  await page.waitForTimeout(150);
-  await expect(dialog2).toBeVisible();
-  await expect(page).toHaveURL(/\/flashcards/);
-
-  await dialog2.getByRole('button', { name: 'Stay' }).click();
-  await expect(dialog2).toBeHidden();
-  await expect(page).toHaveURL(/\/flashcards/);
+test('the sign sheet opens from a link and lists every sign by subject', async ({ page }) => {
+  await page.goto('/flashcards/?sheet=signs');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/sign/i);
+  await expect(page.locator('.sheet-group').first()).toBeVisible();
+  expect(await page.locator('.sheet-list li').count()).toBe(80);
 });

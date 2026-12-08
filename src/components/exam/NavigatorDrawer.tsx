@@ -3,9 +3,9 @@
 import { ArrowLeft, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { QuestionNav } from '@/components/exam/QuestionNav';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ProgressBar } from '@/components/ui/ProgressBar';
+import { openerForDialog } from '@/components/ui/returnFocus';
 import { lockBodyScroll } from '@/components/ui/scrollLock';
 import type { ExamSession, Question } from '@/types/exam';
 
@@ -19,9 +19,9 @@ interface NavigatorDrawerProps {
   };
   questionsById: Map<string, Question>;
   session: ExamSession;
-  tip: string;
   onClose: () => void;
   onRequestExit: () => void;
+  onRequestSubmit: () => void;
   onSelect: (index: number) => void;
 }
 
@@ -31,9 +31,9 @@ export function NavigatorDrawer({
   progress,
   questionsById,
   session,
-  tip,
   onClose,
   onRequestExit,
+  onRequestSubmit,
   onSelect,
 }: NavigatorDrawerProps) {
   const drawerRef = useRef<HTMLElement>(null);
@@ -45,15 +45,16 @@ export function NavigatorDrawer({
       return undefined;
     }
 
-    const previousActiveElement =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousActiveElement = openerForDialog();
     const focusableSelector =
       'a[href], button:not([disabled]), textarea, input, select, summary, [tabindex]:not([tabindex="-1"])';
 
     document.body.classList.add('exam-overlay-open');
     const unlockBodyScroll = lockBodyScroll();
+    // The panel takes focus itself, not its first button: Safari rings that button even after
+    // a tap. Tab moves into the panel's controls.
     window.setTimeout(() => {
-      drawerRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus();
+      drawerRef.current?.focus();
     }, 0);
 
     function handleKeyDown(event: KeyboardEvent): void {
@@ -75,7 +76,10 @@ export function NavigatorDrawer({
         return;
       }
 
-      if (event.shiftKey && document.activeElement === first) {
+      if (
+        event.shiftKey &&
+        (document.activeElement === first || document.activeElement === drawerRef.current)
+      ) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -120,13 +124,12 @@ export function NavigatorDrawer({
         data-testid="navigator-drawer"
         ref={drawerRef}
         role="dialog"
+        tabIndex={-1}
       >
         <header className="navigator-drawer__header">
           <div>
-            <Badge tone={session.instantFeedback ? 'warning' : 'brand'}>
-              {session.instantFeedback ? 'Instant feedback' : 'End-of-exam mode'}
-            </Badge>
-            <h2>{modeLabel}</h2>
+            <h2>All questions</h2>
+            <p className="navigator-drawer__sub">{modeLabel}</p>
           </div>
           <Button
             aria-label="Close question navigator"
@@ -139,9 +142,9 @@ export function NavigatorDrawer({
 
         <div className="navigator-drawer__progress">
           <div className="progress-card__label">
-            <span>{progress.answered} answered</span>
+            <span>Answered</span>
             <strong>
-              {progress.answered}/{progress.total}
+              {progress.answered} of {progress.total}
             </strong>
           </div>
           <ProgressBar value={progress.percentage} label="Exam progress" />
@@ -155,7 +158,6 @@ export function NavigatorDrawer({
           >
             First unanswered
           </Button>
-          {session.mode === 'assisted' ? <small>Did you know? {tip}</small> : null}
         </div>
 
         <div className="navigator-drawer__grid" data-testid="navigator-grid">
@@ -171,8 +173,9 @@ export function NavigatorDrawer({
 
         <footer className="navigator-drawer__footer">
           <Button tone="ghost" icon={<ArrowLeft aria-hidden="true" />} onClick={onRequestExit}>
-            Exit to home
+            Leave
           </Button>
+          <Button onClick={onRequestSubmit}>Finish</Button>
         </footer>
       </section>
     </div>

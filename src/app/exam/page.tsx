@@ -1,6 +1,5 @@
 import nextDynamic from 'next/dynamic';
 import { Suspense } from 'react';
-import { Badge } from '@/components/ui/Badge';
 import { questions } from '@/lib/questions';
 
 export const metadata = {
@@ -27,10 +26,8 @@ export default function ExamPage() {
 
 function ExamLoadingFallback() {
   return (
-    <section className="loading-state" role="status">
-      <Badge tone="brand">Loading</Badge>
-      <h1>Preparing your practice exam.</h1>
-      <p>Did you know? Learners in Nova Scotia must maintain zero blood alcohol level.</p>
-    </section>
+    <p className="page-status" role="status">
+      Getting your questions ready…
+    </p>
   );
 }

@@ -1,3 +1,45 @@
+# Smart practice and full redesign — 2026-12-08
+
+- Practice rounds: short rounds of 10 or 20 (Road rules, Road signs, Mixed) chosen from
+  each learner's own history: questions missed before first, then never seen, then ones
+  due for a refresh (spaced by a right-in-a-row streak), then the least recently seen.
+  Each question says why it was picked. The answer, why and a memory tip show after each.
+- Practice tests: the full two-part test as before, plus each part on its own (the real
+  test lets you retake only the part you failed). "All questions" revision left the home
+  page; old saved attempts in that mode still open.
+- Results: a plain score strip per part, a verdict that says what it means, what to work
+  on grouped by subject with a tip and a practice button, and every mistake with what you
+  chose, the right answer, why and a tip. "Practise your N mistakes" and "Next round".
+- Progress (replaces Review; /review redirects): estimate per part once there are enough
+  answers, subjects weakest first, questions to fix, saved questions and recent attempts.
+  "I know this now" and "Remove from saved" both offer Undo.
+- Flashcards rebuilt: cards are the question bank asked without choices; Road signs, Road
+  rules and Your mistakes decks; spaced repetition; a missed card returns in the same
+  session; a see-them-all sheet grouped by subject. Old "known" sign cards carry over.
+  Not yet / Got it stay on the same line whichever side of the card is showing.
+- Handbook rebuilt as a study guide: the real test's facts, each chapter with notes,
+  question counts, your accuracy, key points and the official PDF.
+- New look: neutral greys with one harbour-blue accent, light and dark, a phone tab bar,
+  Settings with Device / Light / Dark, round size, auto-advance delay and data resets.
+- Stability: a "new version ready" prompt with Reload (never during a test, never on a
+  first visit), offline banner, results and exam error pages with Try again, prefetch
+  files copied to the name Next 16's router asks for (links stopped 404ing and falling
+  back to full loads). A remount of the same page is no longer taken for "already open
+  in another tab". Notices step aside while a dialog is open and keep their time.
+- Safari, iPad and Mac (found by running the whole suite in WebKit): focus returns to the
+  button that opened a dialog (Safari doesn't focus tapped buttons); dialogs, the
+  question navigator and the question-settings popover focus themselves on open, so no
+  ring appears around their first button after a tap; buttons scrolled to by keyboard no
+  longer hide under the header or the phone tab bar; the update prompt no longer appears
+  after a first visit (Safari takes over the page before reporting the worker installed);
+  focus returns to a restored row after Undo on Progress even when the row draws late.
+- Verification: type-check, lint, build; 100 unit tests; 406 e2e tests across
+  Chromium desktop, Chromium touch (Pixel 7, touch checks), WebKit iPhone 13, WebKit iPad
+  Pro 11 and WebKit desktop Safari, including offline with the server stopped and the
+  update prompt end to end. Screenshot tours looked at for laptop, iPhone, iPad portrait
+  and landscape, Mac and 320 px, light and dark. These are Playwright WebKit on Windows,
+  not real iPhone, iPad or Mac Safari.
+
 # Single-row mobile flashcard filters — 2026-09-11
 
 Mobile category filters now scroll horizontally instead of wrapping. All seven
