@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './test';
 import bank from '../../src/data/questions.json' with { type: 'json' };
 
 const fixRows = (page: Page) =>

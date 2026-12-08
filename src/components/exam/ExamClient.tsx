@@ -14,6 +14,7 @@ import { ExamActionBar } from '@/components/exam/ExamActionBar';
 import { ExamCard } from '@/components/exam/ExamCard';
 import { ExamTopBar } from '@/components/exam/ExamTopBar';
 import { NavigatorDrawer } from '@/components/exam/NavigatorDrawer';
+import { preloadImages } from '@/components/exam/SignImage';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
@@ -25,7 +26,7 @@ import { useProgress } from '@/hooks/useProgress';
 import { useTimer } from '@/hooks/useTimer';
 import { getExamMode, sessionLabel } from '@/lib/modes';
 import { readProgress, recordCompletedSession, type ProgressStore } from '@/lib/progress';
-import { getQuestionById } from '@/lib/questions';
+import { questions as bankQuestions, getQuestionById } from '@/lib/questions';
 import { collectMistakes, updateReview } from '@/lib/review';
 import { getQuestionResults, toHistoryEntry } from '@/lib/scoring';
 import { pickRound } from '@/lib/selection';
@@ -91,7 +92,11 @@ function createSessionForMode(modeId: string, questions: Question[]): ExamSessio
   return createExamSession(base);
 }
 
-export function ExamClient({ questions }: { questions: Question[] }) {
+/**
+ * The bank comes from the client bundle. Passing it from the page also wrote all 140 questions
+ * into the page's data (106 KB), downloaded again on every visit and prefetch.
+ */
+export function ExamClient({ questions = bankQuestions }: { questions?: Question[] }) {
   const searchParams = useSearchParams();
   const mode = getExamMode(searchParams.get('mode'));
   const [loadState, setLoadState] = useState<LoadState>('loading');
@@ -229,6 +234,20 @@ function ExamWorkspace({ questions }: { questions: Question[] }) {
     [questions],
   );
   const currentQuestion = getCurrentQuestion(session, questionsById);
+
+  // The results page loads during the round, so Finish doesn't wait on the network. Not at once:
+  // that competed with drawing the first question (about 60 ms on a slow phone).
+  useEffect(() => {
+    const timer = window.setTimeout(() => router.prefetch('/results'), 1500);
+    return () => window.clearTimeout(timer);
+  }, [router]);
+
+  // While one question is read, the next few pictures load, so each is there when it appears.
+  useEffect(() => {
+    const upcoming = session.questionIds.slice(session.currentIndex, session.currentIndex + 5);
+    preloadImages(upcoming.map((id) => questionsById.get(id)?.image));
+  }, [questionsById, session.currentIndex, session.questionIds]);
+
   const progress = useProgress(session);
   // What the learner knew when this attempt opened (for "Missed 2 times before").
   const priorProgress = useMemo<ProgressStore>(

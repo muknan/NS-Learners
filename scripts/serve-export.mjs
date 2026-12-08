@@ -3,6 +3,18 @@ import { readFile, stat } from 'node:fs/promises';
 import { resolve, sep, extname } from 'node:path';
 
 const root = resolve('out');
+
+// Cache-Control as vercel.json sets it live, so tests see the caching a visitor's browser gets.
+const vercel = JSON.parse(await readFile(resolve('vercel.json'), 'utf8'));
+const cacheRules = (vercel.headers ?? []).flatMap(({ source, headers }) => {
+  const header = headers.find(({ key }) => key.toLowerCase() === 'cache-control');
+  if (!header) return [];
+  const escape = (part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`^${source.split('(.*)').map(escape).join('.*')}$`);
+  return [{ pattern, value: header.value }];
+});
+const cacheControl = (pathname) =>
+  cacheRules.find(({ pattern }) => pattern.test(pathname))?.value ?? 'no-cache';
 const mime = {
   '.html': 'text/html',
   '.js': 'text/javascript',
@@ -28,7 +40,7 @@ createServer(async (request, response) => {
     const body = await readFile(file);
     response.writeHead(200, {
       'Content-Type': mime[extname(file)] ?? 'application/octet-stream',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': cacheControl(pathname),
     });
     response.end(body);
   } catch {

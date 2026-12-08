@@ -248,7 +248,7 @@ export function HomeClient({ flashcardTotal }: { flashcardTotal: number }) {
               : null;
             return (
               <li key={round.mode}>
-                <Link className="round" href={`/exam?mode=${round.mode}`} prefetch={false}>
+                <Link className="round" href={`/exam?mode=${round.mode}`}>
                   <span className="round__title">{round.title}</span>
                   <span className="round__line">{round.line}</span>
                   <span className="round__meta">
@@ -271,7 +271,7 @@ export function HomeClient({ flashcardTotal }: { flashcardTotal: number }) {
         <p className="section-lead">Timed like the real thing. Answers show at the end.</p>
         <ul className="round-list">
           <li>
-            <Link className="round" href="/exam?mode=full-test" prefetch={false}>
+            <Link className="round" href="/exam?mode=full-test">
               <span className="round__title">Full practice test</span>
               <span className="round__line">
                 Both parts, 20 questions each, 30 minutes per part.
@@ -281,7 +281,7 @@ export function HomeClient({ flashcardTotal }: { flashcardTotal: number }) {
             </Link>
           </li>
           <li>
-            <Link className="round" href="/exam?mode=rules-test" prefetch={false}>
+            <Link className="round" href="/exam?mode=rules-test">
               <span className="round__title">Road rules part</span>
               <span className="round__line">20 questions, 30 minutes.</span>
               <span className="round__meta">{lastScore(state?.history, 'rules-test')}</span>
@@ -289,7 +289,7 @@ export function HomeClient({ flashcardTotal }: { flashcardTotal: number }) {
             </Link>
           </li>
           <li>
-            <Link className="round" href="/exam?mode=signs-test" prefetch={false}>
+            <Link className="round" href="/exam?mode=signs-test">
               <span className="round__title">Road signs part</span>
               <span className="round__line">20 questions, 30 minutes.</span>
               <span className="round__meta">{lastScore(state?.history, 'signs-test')}</span>
@@ -303,7 +303,7 @@ export function HomeClient({ flashcardTotal }: { flashcardTotal: number }) {
         <h2 id="study-title">Study</h2>
         <ul className="study-links">
           <li>
-            <Link href="/progress" prefetch={false}>
+            <Link href="/progress">
               <BarChart3 aria-hidden="true" />
               <span className="study-links__text">
                 <span className="study-links__title">Your progress</span>
@@ -317,7 +317,7 @@ export function HomeClient({ flashcardTotal }: { flashcardTotal: number }) {
             </Link>
           </li>
           <li>
-            <Link href="/flashcards" prefetch={false}>
+            <Link href="/flashcards">
               <Layers aria-hidden="true" />
               <span className="study-links__text">
                 <span className="study-links__title">Flashcards</span>
@@ -329,7 +329,7 @@ export function HomeClient({ flashcardTotal }: { flashcardTotal: number }) {
             </Link>
           </li>
           <li>
-            <Link href="/handbooks" prefetch={false}>
+            <Link href="/handbooks">
               <BookOpen aria-hidden="true" />
               <span className="study-links__text">
                 <span className="study-links__title">Handbook</span>
@@ -347,7 +347,7 @@ export function HomeClient({ flashcardTotal }: { flashcardTotal: number }) {
         <section className="home-section" aria-labelledby="recent-title">
           <div className="home-section__head">
             <h2 id="recent-title">Recent</h2>
-            <Link className="quiet-link" href="/progress#history-title" prefetch={false}>
+            <Link className="quiet-link" href="/progress#history-title">
               All attempts
             </Link>
           </div>
@@ -361,7 +361,6 @@ export function HomeClient({ flashcardTotal }: { flashcardTotal: number }) {
                       ? `/results?historyId=${encodeURIComponent(entry.id)}`
                       : '/progress'
                   }
-                  prefetch={false}
                 >
                   <span className="history-row__name">
                     {entry.session ? sessionLabel(entry.session) : getExamMode(entry.mode).label}
@@ -436,7 +435,7 @@ function Readiness({ progress }: { progress: ProgressStore }) {
           </div>
         );
       })}
-      <Link className="quiet-link" href="/progress" prefetch={false}>
+      <Link className="quiet-link" href="/progress">
         See what to work on
       </Link>
     </dl>

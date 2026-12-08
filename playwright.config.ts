@@ -1,6 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 
-export default defineConfig({
+// The slow-phone projects run only when asked for (pnpm test:e2e:slow): the whole suite on a
+// slow connection takes several times longer than the normal run. Worker processes don't get the
+// command line, so the choice travels to them in the environment they inherit.
+const slowAsked =
+  process.env.PW_SLOW_PROJECTS === '1' || process.argv.some((arg) => arg.includes('-slow'));
+if (slowAsked) process.env.PW_SLOW_PROJECTS = '1';
+
+export default defineConfig<{ slowNetwork: boolean }>({
   testDir: './tests/e2e',
   timeout: 60_000,
   use: {
@@ -36,5 +43,21 @@ export default defineConfig({
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
     },
+    ...(slowAsked
+      ? [
+          {
+            name: 'chromium-slow',
+            timeout: 180_000,
+            expect: { timeout: 15_000 },
+            use: { ...devices['Pixel 7'], slowNetwork: true },
+          },
+          {
+            name: 'webkit-slow',
+            timeout: 180_000,
+            expect: { timeout: 15_000 },
+            use: { ...devices['iPhone 13'], slowNetwork: true },
+          },
+        ]
+      : []),
   ],
 });

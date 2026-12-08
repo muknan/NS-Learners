@@ -51,7 +51,10 @@ export const ExamCard = memo(function ExamCard({
   }, [showFeedback]);
 
   return (
-    <article className={hasImage ? 'exam-card exam-card--with-image' : 'exam-card'}>
+    <article
+      className={hasImage ? 'exam-card exam-card--with-image' : 'exam-card'}
+      data-question-id={question.id}
+    >
       {hasImage ? (
         <div className="exam-card__image">
           <SignImage question={question} />

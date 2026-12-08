@@ -25,7 +25,7 @@ export function Header() {
   return (
     <>
       <header className="site-header">
-        <Link href="/" prefetch={false} className="site-logo" aria-label="NS Learner Test, home">
+        <Link href="/" className="site-logo" aria-label="NS Learner Test, home">
           <span className="site-logo__mark" aria-hidden="true">
             NS
           </span>
@@ -38,7 +38,6 @@ export function Header() {
               aria-current={pathname === link.href ? 'page' : undefined}
               href={link.href}
               key={link.href}
-              prefetch={false}
             >
               {link.label}
             </Link>
@@ -59,12 +58,7 @@ export function Header() {
 
       <nav className="tab-bar" aria-label="Main">
         {LINKS.map(({ href, short, icon: Icon }) => (
-          <Link
-            aria-current={pathname === href ? 'page' : undefined}
-            href={href}
-            key={href}
-            prefetch={false}
-          >
+          <Link aria-current={pathname === href ? 'page' : undefined} href={href} key={href}>
             <Icon aria-hidden="true" />
             <span>{short}</span>
           </Link>

@@ -20,7 +20,7 @@ import type { ExamSession, Question, QuestionResult } from '@/types/exam';
 
 const PASS_MARK = 16;
 
-export function ResultsClient({ questions }: { questions: Question[] }) {
+export function ResultsClient({ questions = allQuestions }: { questions?: Question[] }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const historyId = searchParams.get('historyId');
@@ -59,6 +59,14 @@ export function ResultsClient({ questions }: { questions: Question[] }) {
   const addToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     setToasts((current) => [...current.slice(-2), { id: nextToastId(), message, type }]);
   }, []);
+
+  // "Next round" and "Practise your N mistakes" open without waiting on the network.
+  const sessionMode = session?.mode;
+  useEffect(() => {
+    if (!sessionMode) return;
+    if (getExamMode(sessionMode).smartRound) router.prefetch(`/exam?mode=${sessionMode}`);
+    router.prefetch('/exam?mode=retake');
+  }, [router, sessionMode]);
 
   if (!loaded) {
     return (

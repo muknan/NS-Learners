@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './test';
 import bank from '../../src/data/questions.json' with { type: 'json' };
 import type { ExamSession, ModeId } from '../../src/types/exam';
 
@@ -255,6 +255,11 @@ test('backward wall clock does not add time', async ({ page }) => {
   await start(page, { ...fixture('full-test', 40), expiresAt: Date.now() + 600000 } as ReturnType<
     typeof fixture
   >);
+  // Wait until the countdown is running (it has ticked once): on a slow phone the first paint
+  // comes before the countdown starts, and a clock moved in that gap is the clock it starts from.
+  const timer = page.getByRole('timer');
+  const shown = await timer.getAttribute('aria-label');
+  await expect(timer).not.toHaveAttribute('aria-label', shown!);
   await page.evaluate(() => {
     const now = Date.now.bind(Date);
     Date.now = () => now() - 3600000;

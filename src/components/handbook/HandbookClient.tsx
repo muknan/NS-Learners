@@ -102,7 +102,7 @@ export function HandbookClient({
                     ))}
                   </dl>
                   {chapter.number === 3 ? (
-                    <Link className="text-link" href="/flashcards?sheet=signs" prefetch={false}>
+                    <Link className="text-link" href="/flashcards?sheet=signs">
                       See every road sign with its meaning
                     </Link>
                   ) : null}

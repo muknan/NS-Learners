@@ -48,7 +48,9 @@ const withPwa = nextPwa({
       },
     },
     {
-      urlPattern: /^\/signs\/.*\.(svg|png|webp|jpg|jpeg)$/i,
+      // Workbox tests this against the full address, so it can't start with ^\/signs (that
+      // never matched, and every picture went back to the network).
+      urlPattern: /\/signs\/[^/]+\.(svg|png|webp|jpg|jpeg)$/i,
       handler: 'CacheFirst',
       options: {
         cacheName: 'road-sign-assets',

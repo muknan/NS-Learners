@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { Socket } from 'node:net';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 
 // Real offline: this test serves the build itself and shuts the server down, instead of the
 // browser's offline switch (Playwright's WebKit blocks service-worker pages under that switch,

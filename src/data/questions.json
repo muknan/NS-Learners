@@ -1805,7 +1805,7 @@
     "topic": "pavement-markings",
     "difficulty": "medium",
     "text": "What does this road marking indicate?",
-    "image": "/signs/broken-centre-line-with-solid-line.png",
+    "image": "/signs/broken-centre-line-with-solid-line.webp",
     "imageAlt": "Pavement marking diagram with one broken yellow line and one solid yellow line",
     "options": [
       {
@@ -1835,7 +1835,7 @@
     "topic": "pavement-markings",
     "difficulty": "easy",
     "text": "How should drivers read this pavement marking?",
-    "image": "/signs/broken-centre-line.png",
+    "image": "/signs/broken-centre-line.webp",
     "imageAlt": "Pavement marking diagram with a broken yellow centre line",
     "options": [
       {
@@ -1955,7 +1955,7 @@
     "topic": "pavement-markings",
     "difficulty": "medium",
     "text": "What does this pavement marking mean?",
-    "image": "/signs/climbing-lanes.png",
+    "image": "/signs/climbing-lanes.webp",
     "imageAlt": "Pavement diagram showing a climbing lane",
     "options": [
       {
@@ -2045,7 +2045,7 @@
     "topic": "pavement-markings",
     "difficulty": "medium",
     "text": "What does this pavement marking mean?",
-    "image": "/signs/continuity-lines.png",
+    "image": "/signs/continuity-lines.webp",
     "imageAlt": "Pavement marking diagram with wide continuity lines near a ramp",
     "options": [
       {
@@ -2315,7 +2315,7 @@
     "topic": "pavement-markings",
     "difficulty": "easy",
     "text": "What does this pavement marking mean?",
-    "image": "/signs/double-solid-lines.png",
+    "image": "/signs/double-solid-lines.webp",
     "imageAlt": "Pavement marking diagram with double solid yellow lines",
     "options": [
       {
@@ -2615,7 +2615,7 @@
     "topic": "pavement-markings",
     "difficulty": "hard",
     "text": "What does this road marking indicate?",
-    "image": "/signs/left-edge-solid-yellow-line-divided-highway.png",
+    "image": "/signs/left-edge-solid-yellow-line-divided-highway.webp",
     "imageAlt": "Pavement marking diagram with a left-edge solid yellow line",
     "options": [
       {

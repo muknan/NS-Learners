@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test, type Locator } from './test';
 
 async function contrast(control: Locator): Promise<number> {
   return control.evaluate((element) => {

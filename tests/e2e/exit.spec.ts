@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 
 test('save and leave keeps an attempt for resume without creating a score', async ({ page }) => {
   const errors: string[] = [];

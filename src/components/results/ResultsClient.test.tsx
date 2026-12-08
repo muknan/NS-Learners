@@ -6,7 +6,7 @@ import type * as StorageModule from '@/lib/storage';
 import type { Question } from '@/types/exam';
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), prefetch: vi.fn() }),
   useSearchParams: () => ({ get: () => null }),
 }));
 

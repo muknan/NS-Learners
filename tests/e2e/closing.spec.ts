@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './test';
 
 test('touch gestures inside a dialog cannot navigate the underlying exam', async ({ page }) => {
   await page.goto('/exam/?mode=rules-drill');

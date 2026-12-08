@@ -142,7 +142,7 @@
     "keyPoint": "Do not cross continuous double solid yellow lines to pass.",
     "summary": "Yellow lines separate traffic moving in opposite directions. Broken lines may permit passing when safe, but double solid yellow lines mean no passing either way.",
     "category": "signs",
-    "image": "/signs/double-solid-lines.png",
+    "image": "/signs/double-solid-lines.webp",
     "imageAlt": "Pavement marking diagram with double solid yellow lines",
     "handbookSection": "Chapter 3 — Signs, Pavement Markings and Work Zones, Pavement Markings"
   },
@@ -423,7 +423,7 @@
     "keyPoint": "Passing is permitted only when the broken yellow line is on your side and conditions are safe.",
     "summary": "Chapter 3 says pavement markings divide lanes, show permitted movements, and warn when passing or lane changes are unsafe. In this case, passing is permitted only when the broken yellow line is on your side and conditions are safe.",
     "category": "signs",
-    "image": "/signs/broken-centre-line-with-solid-line.png",
+    "image": "/signs/broken-centre-line-with-solid-line.webp",
     "imageAlt": "Pavement marking diagram with one broken yellow line and one solid yellow line",
     "handbookSection": "Chapter 3 — Signs, Pavement Markings and Work Zones, Pavement Markings"
   },
@@ -434,7 +434,7 @@
     "keyPoint": "Passing with care is permitted in both directions when the centre line is broken.",
     "summary": "Chapter 3 says pavement markings divide lanes, show permitted movements, and warn when passing or lane changes are unsafe. In this case, passing with care is permitted in both directions when the centre line is broken.",
     "category": "signs",
-    "image": "/signs/broken-centre-line.png",
+    "image": "/signs/broken-centre-line.webp",
     "imageAlt": "Pavement marking diagram with a broken yellow centre line",
     "handbookSection": "Chapter 3 — Signs, Pavement Markings and Work Zones, Pavement Markings"
   },
@@ -467,7 +467,7 @@
     "keyPoint": "A climbing lane lets faster traffic pass slower vehicles; keep right unless passing.",
     "summary": "Chapter 3 says pavement markings divide lanes, show permitted movements, and warn when passing or lane changes are unsafe. In this case, a climbing lane lets faster traffic pass slower vehicles; keep right unless passing.",
     "category": "signs",
-    "image": "/signs/climbing-lanes.png",
+    "image": "/signs/climbing-lanes.webp",
     "imageAlt": "Pavement diagram showing a climbing lane",
     "handbookSection": "Chapter 3 — Signs, Pavement Markings and Work Zones, Pavement Markings"
   },
@@ -500,7 +500,7 @@
     "keyPoint": "Continuity lines separate through lanes from entry or exit ramps.",
     "summary": "Chapter 3 says pavement markings divide lanes, show permitted movements, and warn when passing or lane changes are unsafe. In this case, continuity lines separate through lanes from entry or exit ramps.",
     "category": "signs",
-    "image": "/signs/continuity-lines.png",
+    "image": "/signs/continuity-lines.webp",
     "imageAlt": "Pavement marking diagram with wide continuity lines near a ramp",
     "handbookSection": "Chapter 3 — Signs, Pavement Markings and Work Zones, Pavement Markings"
   },
@@ -676,7 +676,7 @@
     "keyPoint": "A solid yellow line marks the left edge of a divided highway.",
     "summary": "Chapter 3 says pavement markings divide lanes, show permitted movements, and warn when passing or lane changes are unsafe. In this case, a solid yellow line marks the left edge of a divided highway; seeing it on the wrong side may mean you are travelling the wrong way.",
     "category": "signs",
-    "image": "/signs/left-edge-solid-yellow-line-divided-highway.png",
+    "image": "/signs/left-edge-solid-yellow-line-divided-highway.webp",
     "imageAlt": "Pavement marking diagram with a left-edge solid yellow line",
     "handbookSection": "Chapter 3 — Signs, Pavement Markings and Work Zones, Pavement Markings"
   },

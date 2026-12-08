@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 
 // The worker claims the page on a first visit. That must not reload the page under the visitor.
 test('a first visit is not reloaded when the offline worker takes over', async ({ page }) => {

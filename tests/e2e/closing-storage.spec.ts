@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './test';
 import bank from '../../src/data/questions.json' with { type: 'json' };
 
 for (const failure of ['blocked', 'malformed']) {

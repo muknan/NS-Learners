@@ -13,10 +13,30 @@ export interface StudyCard {
   tip: string;
 }
 
+/**
+ * Some old flashcards carry a topic as their title ("Bad Weather" on the slippery-when-wet sign),
+ * which is right as a Handbook heading but wrong as the sign's name on a card.
+ */
+export const SIGN_NAMES: Record<string, string> = {
+  '/signs/traffic-signal-lights-ahead.png': 'Traffic Signal Lights Ahead',
+  '/signs/pedestrian-crosswalk.png': 'Pedestrian Crosswalk',
+  '/signs/yield-sign.png': 'Yield',
+  '/signs/stop-sign.png': 'Stop',
+  '/signs/merge.png': 'Merge',
+  '/signs/workers-active.png': 'Workers Active',
+  '/signs/slippery-when-wet.png': 'Slippery When Wet',
+  '/signs/school-zone-sign.png': 'School Zone',
+  '/signs/flashing-light-unit-two-arrows.png': 'Flashing Light Unit Two Arrows',
+  '/signs/crossbuck-sign.png': 'Railway Crossbuck',
+  '/signs/highway-102.png': 'Highway 102',
+  '/signs/construction-activities-1-5-km-ahead.png': 'Construction Activities 1.5 km Ahead',
+  '/signs/no-u-turn.png': 'No U-Turn',
+};
+
 const signNames = new Map(
   getFlashcards()
     .filter((card) => card.image)
-    .map((card) => [card.image!, card.title]),
+    .map((card) => [card.image!, SIGN_NAMES[card.image!] ?? card.title]),
 );
 
 export const studyCards: StudyCard[] = questions.map((question) => ({

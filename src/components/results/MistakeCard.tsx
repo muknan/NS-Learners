@@ -25,7 +25,10 @@ export function MistakeCard({
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
 
   return (
-    <article className={question.image ? 'mistake mistake--image' : 'mistake'}>
+    <article
+      className={question.image ? 'mistake mistake--image' : 'mistake'}
+      data-question-id={question.id}
+    >
       {question.image ? <SignImage compact question={question} /> : null}
       <div className="mistake__body">
         <p className="mistake__area">{areaLabel(getArea(question))}</p>

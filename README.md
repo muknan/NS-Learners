@@ -28,6 +28,7 @@ pnpm type-check
 pnpm test
 pnpm build
 pnpm test:e2e
+pnpm test:e2e:slow   # the same suite on a slow phone connection (Chromium and WebKit)
 ```
 
 Run `pnpm analyze` to build with webpack and generate bundle reports in `.next/analyze/`.

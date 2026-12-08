@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './test';
 
 async function activate(control: Locator, touch: boolean) {
   if (touch) await control.tap();

@@ -1,6 +1,5 @@
 import nextDynamic from 'next/dynamic';
 import { Suspense } from 'react';
-import { questions } from '@/lib/questions';
 
 export const metadata = {
   title: 'Practice Exam — NS Learner Test Practice',
@@ -18,7 +17,7 @@ export default function ExamPage() {
   return (
     <main id="main-content" className="exam-page-shell">
       <Suspense fallback={<ExamLoadingFallback />}>
-        <ExamClient questions={questions} />
+        <ExamClient />
       </Suspense>
     </main>
   );

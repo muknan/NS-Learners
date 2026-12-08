@@ -1,3 +1,29 @@
+# Pictures arrive with their question, and faster everywhere — 2026-12-08
+
+- Pictures: the next question or card no longer shows beside the previous picture while
+  its own downloads. Each picture gets its own image element, stays hidden (its space
+  kept) until it has loaded, and the next five questions' (four cards') pictures load
+  ahead. The picture box has a fixed height per place, so the words below never move;
+  wide road photos use the row's width instead of being shrunk into a square.
+- Right picture everywhere: checked by question id (many sign questions share wording) in
+  rounds, drills, both parts of the test, results, Progress, flashcards front and back,
+  and the sheets. All 80 picture questions point at 80 distinct existing pictures.
+- Thirteen sign cards had a topic for a name ("Bad weather" on Slippery when wet); they
+  now show the sign's name.
+- Speed: the six pavement photos are WebP (3 MB to 149 KB); sign pictures are cached by
+  the browser for a day and by the offline worker (its rule never matched before); the
+  question bank is no longer copied into every exam and results page's data (exam page
+  127 KB to 13 KB); tabs, Home rows and results buttons prefetch their pages. On a slow
+  phone a tab switch went from 300-350 ms to 100-205 ms and Finish to results from about
+  500 to 300 ms. Progress no longer jumps when it finishes loading (CLS 0.117 to 0.019).
+- Tests: `pnpm test:e2e:slow` runs the suite on a slow phone connection in Chromium
+  (latency, bandwidth and CPU throttled) and WebKit (delayed requests). New checks: the
+  next picture is ready in the first frame of its question, the right picture per
+  question and card, and card names. The local server sends production's cache headers.
+- Verification: 103 unit tests; 422 e2e tests across the five normal setups and 202 on
+  the two slow phones; screenshots on phone, iPad, desktop and 320 px, light and dark.
+  Playwright WebKit on Windows, not a real iPhone, iPad or Mac.
+
 # Smart practice and full redesign — 2026-12-08
 
 - Practice rounds: short rounds of 10 or 20 (Road rules, Road signs, Mixed) chosen from

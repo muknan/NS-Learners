@@ -1,7 +1,6 @@
 import nextDynamic from 'next/dynamic';
 import { Suspense } from 'react';
 import { PageWrapper } from '@/components/layout/PageWrapper';
-import { questions } from '@/lib/questions';
 
 export const metadata = {
   title: 'Exam Results — NS Learner Test Practice',
@@ -25,7 +24,7 @@ export default function ResultsPage() {
           </p>
         }
       >
-        <ResultsClient questions={questions} />
+        <ResultsClient />
       </Suspense>
     </PageWrapper>
   );

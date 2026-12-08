@@ -559,11 +559,7 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
     </>
   );
   return entry.session ? (
-    <Link
-      className="history-row"
-      href={`/results?historyId=${encodeURIComponent(entry.id)}`}
-      prefetch={false}
-    >
+    <Link className="history-row" href={`/results?historyId=${encodeURIComponent(entry.id)}`}>
       {content}
     </Link>
   ) : (

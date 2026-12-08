@@ -2,7 +2,7 @@
 
 import { ArrowLeft, Check, Lightbulb, RotateCcw, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SignImage } from '@/components/exam/SignImage';
+import { preloadImages, SignImage } from '@/components/exam/SignImage';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { AREA_ORDER, AREAS, getArea } from '@/lib/areas';
 import {
@@ -159,6 +159,13 @@ export function FlashcardsClient() {
     if (view !== 'start') window.scrollTo({ top: 0, behavior: 'instant' });
   }, [view, run?.index]);
 
+  // The next few cards' pictures load while this one is studied.
+  useEffect(() => {
+    if (view !== 'study' || !run) return;
+    const upcoming = run.queue.slice(run.index, run.index + 4);
+    preloadImages(upcoming.map((id) => studyCardMap.get(id)?.question.image));
+  }, [run, view]);
+
   if (!store || !summary) {
     return (
       <p className="page-status" role="status">
@@ -248,7 +255,10 @@ export function FlashcardsClient() {
           </span>
         </div>
 
-        <article className={run.revealed ? 'flashcard is-revealed' : 'flashcard'}>
+        <article
+          className={run.revealed ? 'flashcard is-revealed' : 'flashcard'}
+          data-question-id={card.id}
+        >
           <p className="flashcard__meta">
             <span>{AREAS[getArea(card.question)].label}</span>
             {repeat ? (
@@ -438,7 +448,10 @@ function Sheet({
 
 function SheetItem({ card }: { card: StudyCard }) {
   return (
-    <li className={card.question.image ? 'sheet-item sheet-item--sign' : 'sheet-item'}>
+    <li
+      className={card.question.image ? 'sheet-item sheet-item--sign' : 'sheet-item'}
+      data-question-id={card.id}
+    >
       {card.question.image ? <SignImage compact question={card.question} /> : null}
       <div className="sheet-item__text">
         {card.question.image ? (

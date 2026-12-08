@@ -563,6 +563,12 @@ html:has(.site-header) {
   font-size: 0.85rem;
 }
 
+/* A loading state fills the screen, so the footer starts below the fold: otherwise it sat on
+   screen under "Loading…" and jumped away when the page arrived (a 0.12 layout shift on Progress). */
+.page-shell > .page-status {
+  min-height: calc(100dvh - var(--header-h) - 88px);
+}
+
 .page-status {
   padding: 40px 0;
   color: var(--muted);
@@ -1291,18 +1297,47 @@ details[open] > summary .question-row__chevron {
   place-items: center;
 }
 
+/* A fixed box per place: a wide road photo and a square sign take the same room, so the words
+   below never move between questions, and a picture still loading keeps its space. */
+.sign-figure {
+  --sign-size: 240px;
+}
+
 .sign-figure img {
   display: block;
-  width: 100%;
-  max-width: 240px;
-  height: auto;
-  max-height: 240px;
+  width: var(--sign-size);
+  height: var(--sign-size);
   object-fit: contain;
 }
 
-.sign-figure--compact img {
-  max-width: 96px;
-  max-height: 96px;
+.sign-figure img.is-loading {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sign-figure img {
+    transition: opacity 120ms ease-out;
+  }
+
+  .sign-figure img.is-loading {
+    transition: none;
+  }
+}
+
+.sign-figure--compact {
+  --sign-size: 96px;
+}
+
+/* The main picture keeps its fixed height but may use the row's width, so a wide road photo
+   isn't shrunk into a square with empty bands above and below. */
+.exam-card__image .sign-figure,
+.flashcard .sign-figure {
+  width: 100%;
+}
+
+.exam-card__image .sign-figure img,
+.flashcard .sign-figure img {
+  width: min(100%, calc(var(--sign-size) * 1.8));
 }
 
 /* ===== Results ===== */
@@ -1655,9 +1690,8 @@ details[open] > summary .question-row__chevron {
   }
 }
 
-.flashcard .sign-figure img {
-  max-width: 200px;
-  max-height: 200px;
+.flashcard .sign-figure {
+  --sign-size: 200px;
 }
 
 .flashcard__prompt {
@@ -1800,9 +1834,8 @@ details[open] > summary .question-row__chevron {
   gap: 14px;
 }
 
-.sheet-item--sign .sign-figure img {
-  max-width: 72px;
-  max-height: 72px;
+.sheet-item--sign .sign-figure {
+  --sign-size: 72px;
 }
 
 .sheet-item__text {
@@ -2400,9 +2433,8 @@ details[open] > summary .question-row__chevron {
   margin-inline: auto;
 }
 
-.exam-card__image .sign-figure img {
-  max-width: min(220px, 60vw);
-  max-height: min(220px, 28dvh);
+.exam-card__image .sign-figure {
+  --sign-size: min(220px, 60vw, 28dvh);
 }
 
 @media (min-width: 960px) {
@@ -2422,9 +2454,8 @@ details[open] > summary .question-row__chevron {
     background: var(--surface);
   }
 
-  .exam-card__image .sign-figure img {
-    max-width: 240px;
-    max-height: 240px;
+  .exam-card__image .sign-figure {
+    --sign-size: 240px;
   }
 }
 

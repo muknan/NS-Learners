@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 
 test('a flashcard session asks from memory, brings a missed card back, and remembers progress', async ({
   page,
