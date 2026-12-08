@@ -912,29 +912,36 @@ summary::-webkit-details-marker {
   text-align: right;
 }
 
+/* Phones: name and when on the first line (as in a mail list), the score under the name. On the
+   score's line the date sat far right, lined up with nothing. */
 @media (max-width: 560px) {
   .history-row {
     grid-template-columns: minmax(0, 1fr) auto 20px;
+    align-items: baseline;
   }
 
   .history-row__name {
-    grid-column: 1 / 3;
+    grid-row: 1;
+    grid-column: 1;
   }
 
   .history-row__score {
     grid-row: 2;
+    grid-column: 1 / 3;
     color: var(--text-2);
     font-size: 0.9rem;
   }
 
   .history-row__when {
-    grid-row: 2;
+    grid-row: 1;
     grid-column: 2;
+    min-width: 0;
   }
 
   .history-row__chevron {
     grid-row: 1 / span 2;
     grid-column: 3;
+    align-self: center;
   }
 }
 
@@ -2977,9 +2984,12 @@ details[open] > summary .question-row__chevron {
   justify-self: start;
 }
 
+/* The grid scrolls, so it clips whatever reaches past its edge: it needs room inside for the
+   current question's ring and a focus ring (4 px out), pulled back so the buttons stay put. */
 .navigator-drawer__grid {
   overflow-y: auto;
-  padding: 2px;
+  margin: -6px;
+  padding: 6px;
 }
 
 .question-nav-groups {

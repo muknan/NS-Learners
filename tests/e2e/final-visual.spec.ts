@@ -1,7 +1,8 @@
 import { expect, test, type Locator } from './test';
 
-async function expectUnclippedFocus(control: Locator) {
-  await control.focus();
+/** Every scrolling or clipping box that cuts off part of this control's outline. */
+async function expectUnclippedFocus(control: Locator, { focus = true } = {}) {
+  if (focus) await control.focus();
   const clippedBy = await control.evaluate((el) => {
     const style = getComputedStyle(el);
     const spread = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
@@ -39,6 +40,29 @@ test('keyboard outlines fit the clipped exam content and answer list', async ({ 
       path: test.info().outputPath(`${name}-outline.png`),
     });
     await expectUnclippedFocus(control);
+  }
+});
+
+test('the question grid shows the whole ring round the current question and a focused one', async ({
+  page,
+}) => {
+  // The grid scrolls inside the drawer; with too little room inside it, the top of the current
+  // question's ring was cut off (seen on an iPhone 13).
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/exam/?mode=rules-drill');
+  await page.getByRole('radio').first().click();
+  await page.getByRole('button', { name: /^All questions/ }).click();
+  const items = page.getByTestId('navigator-drawer').locator('.question-nav__item');
+  await expect(items).toHaveCount(10);
+  const current = page.getByTestId('navigator-drawer').locator('.question-nav__item.is-current');
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('grid-current.png'),
+  });
+  await expectUnclippedFocus(current, { focus: false });
+  for (const item of [items.first(), items.last()]) {
+    await page.keyboard.press('Tab');
+    await expectUnclippedFocus(item);
   }
 });
 
